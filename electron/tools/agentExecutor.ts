@@ -7,6 +7,7 @@ import {
     wrapLanguageModel,
     type LanguageModel,
     type LanguageModelMiddleware,
+    type LanguageModelUsage,
     type ModelMessage,
     type StepResult,
     type ToolSet,
@@ -42,6 +43,7 @@ import { cleanToolResult } from './toolResultCleaner';
 import { bashApprovalGate } from './bash';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { rearview } from '../rearview';
+import { redactSecrets } from './secretRedaction';
 import { repairToolCall } from './toolCallRepair';
 import { skillsManager } from '../skills/skillsManager';
 import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
@@ -1712,6 +1714,55 @@ export function fireSubagentDidCompleteHook(task: TaskRecord, threadId: string |
     }
 }
 
+const ADVISOR_MAX_OUTPUT_TOKENS = 1500;
+const ADVISOR_TIMEOUT_MS = 120_000;
+
+/**
+ * The advisor's one model call: the question and what was handed over, with
+ * known secrets masked. One step, no tools, no steers, no SDK retry, and only
+ * a plain text answer counts.
+ */
+async function askAdvisor(
+    task: TaskRecord,
+    call: Pick<Parameters<typeof streamText>[0], 'model' | 'providerOptions' | 'headers' | 'instructions' | 'onStepEnd'>,
+    parent: AbortSignal | undefined
+): Promise<{ text: string; steps: StepResult<ToolSet>[]; totalUsage: LanguageModelUsage }> {
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), ADVISOR_TIMEOUT_MS);
+    let failed: unknown;
+    try {
+        const result = streamText({
+            ...call,
+            messages: [{ role: 'user', content: redactSecrets(task.prompt) }],
+            maxOutputTokens: ADVISOR_MAX_OUTPUT_TOKENS,
+            maxRetries: 0,
+            stopWhen: stepCountIs(1),
+            abortSignal: parent ? AbortSignal.any([parent, deadline.signal]) : deadline.signal,
+            onError: ({ error }) => {
+                failed ??= error;
+            },
+        });
+        const [steps, totalUsage] = await Promise.all([result.steps, result.totalUsage]);
+        parent?.throwIfAborted();
+        if (deadline.signal.aborted || failed) throw failed;
+        const last = steps[steps.length - 1];
+        if (last.finishReason === 'tool-calls' || last.content.some(part => part.type.startsWith('tool-'))) {
+            throw new Error('The independent advisor asked for a tool. It has none, so its answer was discarded.');
+        }
+        if (last.finishReason === 'error') throw new Error('The independent advisor stopped with an error, so its answer was discarded.');
+        const text = last.text.trim();
+        if (!text) throw new Error(`The independent advisor gave no answer (finish reason: ${last.finishReason}).`);
+        const cut = last.finishReason === 'length' ? `\n\n[Cut at the advisor's limit of ${ADVISOR_MAX_OUTPUT_TOKENS} output tokens.]` : '';
+        return { text: text + cut, steps, totalUsage };
+    } catch (err) {
+        parent?.throwIfAborted();
+        if (deadline.signal.aborted) throw new Error(`The independent advisor did not answer within ${ADVISOR_TIMEOUT_MS / 1000} seconds.`);
+        throw failed ?? err;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /**
  * Execute an agent task with streaming support
  */
@@ -1938,8 +1989,12 @@ async function executeAgentRun(
         // used to be dropped here entirely, so a subagent pinned to a reasoning
         // model always ran at the provider default.
         // A Task call's own reasoning_effort applies to the inherited model too.
+        // Not for the advisor: some providers add the thinking budget on top of
+        // the output limit, past its cap.
         const reasoningOptions =
-            preferredModel || task.reasoningEffortFromCaller ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort) : undefined;
+            !advisor && (preferredModel || task.reasoningEffortFromCaller)
+                ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort)
+                : undefined;
         if (reasoningOptions) {
             appendTaskMessage(task.id, 'system', `Reasoning effort: ${task.reasoningEffort}`);
         }
@@ -2019,6 +2074,7 @@ async function executeAgentRun(
         // arithmetic and compactor as the parent chat loop; the compacted
         // list stays live-only (the SDK carries it into the following steps).
         const compactionStep = await (async () => {
+            if (advisor) return null;
             try {
                 const settingsResult = databaseService.getSettings();
                 const autoCompactSettings = resolveAutoCompactSettings(settingsResult ? JSON.parse(settingsResult.settingsData) : null);
@@ -2173,6 +2229,25 @@ async function executeAgentRun(
         let finalResult: Pick<Awaited<ReturnType<typeof streamText>>, 'text' | 'steps' | 'totalUsage'>;
         if (goEnd) {
             finalResult = goSubagentFinalResult(goEnd) as unknown as typeof finalResult;
+        } else if (advisor) {
+            const answer = await askAdvisor(
+                task,
+                {
+                    model: executionModel,
+                    ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
+                    headers: subagentHeaders,
+                    instructions: systemPrompt,
+                    onStepEnd: step => agentTracingService.recordStep(traceMsgId, step),
+                },
+                abortSignal
+            );
+            finalResult = answer as unknown as typeof finalResult;
+            // Shown only once it is known to count.
+            if (context && onStreamProgress) {
+                lastMessage = { id: context.subagentMessageId, role: 'assistant', parts: [{ type: 'text', text: answer.text, state: 'done' }] };
+                onStreamProgress('subagent_message_added', { context, message: lastMessage });
+                onStreamProgress('subagent_message_completed', { context, deltas: [], finalMessage: lastMessage });
+            }
         } else {
             // Execute the agent using streamText with reactive context-overflow recovery
             // (mirrors server-go runSubagent, Discord: SongRenShuo).

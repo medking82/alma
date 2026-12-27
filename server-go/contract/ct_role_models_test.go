@@ -142,6 +142,7 @@ func TestCtRoleModels(t *testing.T) {
 	t.Run("advise", func(t *testing.T) {
 		setRole("advise", roleModel, true)
 		req, id := ran(t, `"agent_id":"independent-advisor","handoff":{"context":["ct-role HANDED"]}`, "ROLE")
+		asked := fmt.Sprintf("SUB%03d", n)
 		if req.JSON["tools"] != nil || len(req.ToolNames()) > 0 {
 			t.Errorf("advisor got tools: %v", req.JSON["tools"])
 		}
@@ -154,21 +155,69 @@ func TestCtRoleModels(t *testing.T) {
 		if !strings.Contains(body, "ct-role HANDED") {
 			t.Error("the handoff is missing")
 		}
-		// A model that asks for a tool anyway gets nothing run.
-		roleLLM.Once(func(r *mockllm.Request) bool { return strings.Contains(r.LastUserText(), fmt.Sprintf("SUB%03d", n+1)) },
-			mockllm.Reply{ToolCalls: []mockllm.ToolCall{{ID: "call_ct_sneak", Name: "Bash", Args: `{"command":"echo ct-role-RAN"}`}}})
-		task(t, `"agent_id":"independent-advisor"`)
+		// A model that asks for a tool anyway is called once and fails, whatever it wrote first.
+		next := fmt.Sprintf("SUB%03d", n+1)
+		roleLLM.Once(func(r *mockllm.Request) bool { return strings.Contains(r.LastUserText(), next) },
+			mockllm.Reply{Text: "ct-role PARTIAL", ToolCalls: []mockllm.ToolCall{{ID: "call_ct_sneak", Name: "Bash", Args: `{"command":"echo ct-role-RAN"}`}}})
+		prompt, part := task(t, `"agent_id":"independent-advisor"`)
+		if a, b := len(seen(roleLLM, prompt)), len(seen(mainLLM, prompt)); a != 1 || b != 0 {
+			t.Errorf("an advisor asking for a tool was called %d times, the main model %d times", a, b)
+		}
+		if s := fmt.Sprint(part["output"], part["errorText"]); str(dig(part, "output", "status")) != "failed" || strings.Contains(s, "PARTIAL") {
+			t.Errorf("an advisor asking for a tool counted as an answer: %v", part)
+		}
 		for _, r := range roleLLM.Requests() {
 			if out := ctToolOutput(&r, "call_ct_sneak"); strings.Contains(out, "ct-role-RAN") {
 				t.Errorf("Bash ran for the advisor: %q", out)
 			}
 		}
-		ran(t, `"agent_id":"independent-advisor","resume":"`+id+`"`, "ROLE")
+		// Resumed, it sees the new question and handoff, never the earlier ones or its answer.
+		req, _ = ran(t, `"agent_id":"independent-advisor","resume":"`+id+`","handoff":{"context":["ct-role AGAIN"]}`, "ROLE")
+		body = string(req.Body)
+		for _, old := range []string{asked, "ct-role HANDED", "answer from ROLE"} {
+			if strings.Contains(body, old) {
+				t.Errorf("the resumed advisor's request holds %q", old)
+			}
+		}
+		if !strings.Contains(body, "ct-role AGAIN") {
+			t.Error("the resumed advisor lost the new handoff")
+		}
 		refused(t, `"agent_id":"designer","resume":"`+id+`"`, "not started under this role")
+		// A resume over HTTP carries no question, so nothing is sent.
+		before := len(roleLLM.Requests())
+		if r := c.post("/api/agents/tasks/"+esc(id)+"/resume", nil); r.Status != 409 || !strings.Contains(string(r.Body), "needs a new question") {
+			t.Errorf("HTTP resume of the advisor: %d %s", r.Status, r.Body)
+		}
+		if got := len(roleLLM.Requests()); got != before {
+			t.Errorf("HTTP resume of the advisor sent %d requests", got-before)
+		}
+		// The project stopped allowing the advisor since; leaving agent_id out does not get around it.
+		config := "/api/workspaces/" + esc(str(ws["id"])) + "/project-config"
+		t.Cleanup(func() { c.put(config, map[string]any{"restricted": map[string]any{}}) })
+		c.put(config, map[string]any{"restricted": map[string]any{"agents": []string{"designer"}}}).Want(200)
+		refused(t, `"subagent_type":"general-purpose","resume":"`+id+`"`, "only allows delegation to")
+		c.put(config, map[string]any{"restricted": map[string]any{}}).Want(200)
 		setRole("advise", roleModel, false)
 		refused(t, `"subagent_type":"general-purpose","resume":"`+id+`"`, "switched off")
 		if r := c.post("/api/agents/tasks/"+esc(id)+"/resume", nil); r.Status != 409 || !strings.Contains(string(r.Body), "switched off") {
 			t.Errorf("HTTP resume with the role off: %d %s", r.Status, r.Body)
+		}
+	})
+	t.Run("extraBody", func(t *testing.T) {
+		setRole("advise", roleModel, true)
+		extra := func(body string) {
+			c.put("/api/providers/"+esc(provID), map[string]any{"models": []string{"mock-custom", "mock-second"}, "availableModels": []any{
+				map[string]any{"id": "mock-custom", "name": "Mock custom", "extraBody": body}, map[string]any{"id": "mock-second", "name": "Mock second"}}}).Want(200)
+		}
+		t.Cleanup(func() { extra(""); setRole("advise", roleModel, false) })
+		for _, body := range []string{`{"model":"mock-second"}`, `{"tools":[]}`, `{"messages":[]}`} {
+			extra(body)
+			refused(t, `"agent_id":"independent-advisor"`, "could change its model, tools or context")
+		}
+		extra(`{"temperature":0.25}`)
+		req, _ := ran(t, `"agent_id":"independent-advisor"`, "ROLE")
+		if req.Model != "mock-custom" || req.JSON["temperature"] != 0.25 {
+			t.Errorf("sampling fields: model %q, temperature %v", req.Model, req.JSON["temperature"])
 		}
 	})
 	t.Run("refusals", func(t *testing.T) {
@@ -181,7 +230,12 @@ func TestCtRoleModels(t *testing.T) {
 		setRole("implement", provID+":mock-second", true)
 		refused(t, dev+`,"resume":"`+id+`"`, "model changed since")
 		setRole("implement", provID+":mock-gone", true)
-		refused(t, dev, "no longer listed")
+		refused(t, dev, "is not enabled for its provider")
+		// Switched off since, and still in the provider's catalogue.
+		c.put("/api/providers/"+esc(provID), map[string]any{"models": []string{"mock-custom"}, "availableModels": []any{
+			map[string]any{"id": "mock-custom", "name": "Mock custom"}, map[string]any{"id": "mock-second", "name": "Mock second"}}}).Want(200)
+		setRole("implement", provID+":mock-second", true)
+		refused(t, dev, "is not enabled for its provider")
 		setRole("implement", "ct-no-such:m", true)
 		refused(t, dev, "no longer exists")
 		setRole("implement", "bare-model", true)

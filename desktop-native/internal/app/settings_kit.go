@@ -555,6 +555,7 @@ type sRowSpec struct {
 	alert             string
 	control, below    func()
 	badge, reset      func()
+	textW             float32 // when set, the control wraps below a text left with less than this
 }
 
 // sRow is a title on the left and its control on the right.
@@ -570,8 +571,16 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 	sgRowRule(c, p)
 	row := ui.Column(c).Padding(sgRowPadY, sgCardPadX).Gap(sgStackY).Radius(sgRadius).Justify(ui.Center).MinHeight(sgRowH)
 	return row.Children(func() {
-		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
-			sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
+		line := ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH)
+		if spec.textW > 0 {
+			line.Wrap().GapY(sgStackY)
+		}
+		line.Children(func() {
+			text := ui.Column(c)
+			if spec.textW > 0 {
+				text.Basis(spec.textW)
+			}
+			sgMark(sgProbeRowText, text.Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
 				if spec.badge != nil {
 					ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Wrap().Children(func() {
 						ui.Text(c, spec.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)

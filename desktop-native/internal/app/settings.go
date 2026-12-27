@@ -539,6 +539,9 @@ func (a *App) saveSettings() {
 	for k, v := range sent {
 		if !reflect.DeepEqual(v, s.saved[k]) {
 			patch[k] = deepCopy(v)
+			if k == "agents" {
+				patch[k] = agPatch(v, s.saved[k]) // settings_agents.go
+			}
 		}
 	}
 	s.saving = true

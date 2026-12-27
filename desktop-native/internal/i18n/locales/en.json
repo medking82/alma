@@ -1749,16 +1749,16 @@
             "unavailableModelGroup": "Unavailable",
             "roles": {
                 "title": "Role models",
-                "desc": "Give a kind of work its own model. While a switch is on, that agent runs on the model you picked or not at all: Alma never swaps in another one.",
+                "desc": "Each enabled role uses only the model you choose. Calls may incur charges. ACP agents are not supported.",
                 "choose": "Choose a model",
                 "active": "In use",
-                "blocked": "Refusing tasks",
+                "blocked": "Unavailable",
                 "confirm": "Confirm model",
-                "agentsOff": "Agents are switched off, so its tasks are refused.",
-                "idTaken": "One of your own agents uses the id independent-advisor. Rename or delete it to use the advisor.",
-                "agentPaused": "Its agent is paused in the crew roster, so its tasks are refused.",
-                "missing": "This model can't be found right now, so its tasks are refused. Pick another model or switch this off.",
-                "changed": "This provider's address or type has changed. Its tasks are refused until you confirm the model again.",
+                "agentsOff": "Enable managed agents and sub-agents first.",
+                "idTaken": "A custom agent already uses the id independent-advisor.",
+                "agentPaused": "Enable this agent in the crew roster first.",
+                "missing": "This model is unavailable. Choose another model or turn off this role.",
+                "changed": "Provider settings changed. Check and confirm the model again.",
                 "advise": {
                     "title": "Independent advisor",
                     "desc": "A second opinion with no tools. It sees only the question and the context sent with it."

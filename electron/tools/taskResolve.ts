@@ -132,8 +132,6 @@ async function resolveRoleTask(role: ManagedAgentRole, input: TaskResolveInput):
     }
     const profile = role === 'advise' ? null : resolveManagedAgentProfile(input.agent_id);
     const agentId = profile?.id ?? input.agent_id!;
-    const boundaryError = checkAgentAgainstBoundary(input.threadId, role === 'advise' ? INDEPENDENT_ADVISOR_AGENT_ID : input.agent_id!);
-    if (boundaryError) throw new Error(boundaryError);
     if (role !== 'advise' && !profile) throw new Error(`Managed agent "${agentId}" is unavailable or disabled.`);
     const model = await requireRoleModel(role, input.threadId);
     const resolved: ResolvedTaskInputs = {

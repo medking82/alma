@@ -38391,6 +38391,10 @@ ${memoryList}`;
             } catch (err) {
                 return { ok: false, status: 409, error: err instanceof Error ? err.message : String(err) };
             }
+            // This route carries no question, and the advisor is never sent an earlier one again.
+            if (originalTask.subagentType === 'advisor') {
+                return { ok: false, status: 409, error: 'The independent advisor needs a new question. Ask it again in the chat.' };
+            }
             const enabledModels = await this.listEnabledModelStrings();
             const automatedFallbackModel = await this.resolveAutomatedTurnModel(resumeThreadId, 'SubagentResume', thread.model);
             const allCandidates = resolveResumeModelCandidates({
@@ -38696,7 +38700,11 @@ ${memoryList}`;
         const id = String(req.params.taskId);
         const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
         if (!text) return res.status(400).json({ error: 'text is required' });
-        if (!getTaskRecord(id)) return res.status(404).json({ error: `No subagent ${id}` });
+        const record = getTaskRecord(id);
+        if (!record) return res.status(404).json({ error: `No subagent ${id}` });
+        if (record.subagentType === 'advisor') {
+            return res.status(409).json({ error: `Subagent ${id} is the independent advisor, which answers one question and takes no messages. Start a new task.` });
+        }
         const out = await sendToSubagent(id, text);
         if (out.ok) return res.json({ ok: true, delivered: 'before its next step' });
         if (out.reason === 'acp')

@@ -193,8 +193,17 @@ export const taskTool = tool({
                     message: runningResumeMessage(running.id),
                 };
             }
-            if (running)
-                await checkRoleResume(running, { agentId: agent_id && managedAgent ? managedAgent.id : undefined, role, threadId: subagentInfo?.threadId });
+            if (running) {
+                await checkRoleResume(running, {
+                    agentId: agent_id && managedAgent ? managedAgent.id : undefined,
+                    role,
+                    threadId: toolHooksContext.getContext()?.threadId || subagentInfo?.threadId,
+                });
+                // The harness hands the work to its own planner, builder and reviewer.
+                if (running.agentRole && handoff?.harness?.enabled) {
+                    throw new Error(`Task ${running.id} runs on the "${running.agentRole}" role model, so the sprint harness cannot take it over. Start a new task.`);
+                }
+            }
             const resumed = resumeTask(resume, runPrompt, run_in_background);
             if (resumed) {
                 task = resumed;

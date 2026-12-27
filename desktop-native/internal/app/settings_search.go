@@ -257,7 +257,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-plugin-badge", "settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar", "plugin update badge sidebar 插件 更新 プラグイン", ""},
 	{"general", "settings-general-logs", "settings.general.openLogFolder", "Open Log Folder", "logs log folder debug crash 日志 ログ", ""},
 	{"general", "settings-general-editor", "settings.codingAgent.editor", "Open Workspaces In", "editor ide workspace open", ""},
-	{"agents", "settings-agents-roles", "settings.agents.roles.title", "Role models", "role model advisor research implement analyze review bind pin 用途 角色 模型 顾问 检索 实现 分析 复核 役割 モデル", ""},
+	{"agents", "settings-agents-roles", "settings.agents.roles.title", "Role models", "role model advisor research implement analyze review bind pin 角色 模型 顾问 检索 实现 分析 复核 役割 モデル", ""},
 	{"agents", "settings-agents-subagents", "settings.agents.subagents", "Sub-agents", "subagent sub-agent task tool delegate 子代理 サブエージェント", ""},
 	{"about", "settings-about-update-schedule", "settings.about.schedule.title", "Check for updates", "update updates schedule daily time interval manual 更新 检查 每天 アップデート 毎日", ""},
 	{"about", "settings-about-auto-restart", "settings.about.autoRestart", "Restart automatically after updating", "update restart relaunch automatic 更新 重启 自动 再起動", ""},

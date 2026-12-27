@@ -210,7 +210,11 @@ describe('role models', () => {
         local.profile = developer;
         const run = () => resolveTaskInputs({ agent_id: 'developer' });
         bind('implement', { model: 'role:gone' });
-        await expect(run()).rejects.toThrow('no longer listed');
+        await expect(run()).rejects.toThrow('is not enabled for its provider');
+        // Still in the provider's catalogue, but never enabled or switched off since.
+        bind('implement');
+        local.provider = { ...provider, models: [], availableModels: [{ id: 'm', name: 'M' }] };
+        await expect(run()).rejects.toThrow('is not enabled for its provider');
         bind('implement', { provider: '' });
         await expect(run()).rejects.toThrow('confirmed again');
         bind('implement');
@@ -234,6 +238,38 @@ describe('role models', () => {
         local.boundary = null;
         local.subagents = false;
         await expect(run()).rejects.toThrow();
+    });
+
+    it('takes an enabled model whose id holds a colon', async () => {
+        local.profile = developer;
+        bind('implement', { model: 'role:vendor/m:free' });
+        local.provider = { ...provider, models: ['vendor/m:free'] };
+        await expect(resolveTaskInputs({ agent_id: 'developer' })).resolves.toMatchObject({ model: 'role:vendor/m:free' });
+    });
+
+    it('refuses an Extra Body that could change more than tuning', async () => {
+        local.profile = developer;
+        const run = (role: 'implement' | 'advise', extraBody: unknown) => {
+            bind(role);
+            local.provider = { ...provider, availableModels: [{ id: 'm', name: 'M', extraBody: JSON.stringify(extraBody) }] };
+            return resolveTaskInputs({ agent_id: role === 'advise' ? 'independent-advisor' : 'developer' });
+        };
+        const refused: Array<[unknown, string]> = [
+            [{ model: 'other' }, 'model'],
+            [{ tools: [] }, 'tools'],
+            [{ tool_choice: 'auto' }, 'tool_choice'],
+            [{ messages: [] }, 'messages'],
+            [{ temperature: 0.2, instructions: 'x' }, 'instructions'],
+            [{ reasoning: { model: 'other' } }, 'reasoning.model'],
+        ];
+        const tuning = { temperature: 0.2, top_p: 0.9, reasoning: { effort: 'low' }, chat_template_kwargs: { enable_thinking: false } };
+        for (const role of ['implement', 'advise'] as const) {
+            for (const [extraBody, field] of refused) await expect(run(role, extraBody)).rejects.toThrow(`sets "${field}"`);
+            await expect(run(role, tuning)).resolves.toMatchObject({ role, model: 'role:m' });
+        }
+        // An output limit is harmless for an agent, but would lift the advisor's cap.
+        await expect(run('implement', { max_tokens: 9000 })).resolves.toMatchObject({ model: 'role:m' });
+        await expect(run('advise', { max_tokens: 9000 })).rejects.toThrow('sets "max_tokens"');
     });
 
     it('checks a task again before it runs or resumes', async () => {

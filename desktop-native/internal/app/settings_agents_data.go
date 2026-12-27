@@ -454,7 +454,8 @@ func agSort(ps []agProfile) []agProfile {
 	return out
 }
 
-// agToJSON is the settings.agents object onUpdate writes.
+// agToJSON is the settings.agents object onUpdate writes, without the role
+// models: each of those is written on its own (agSetRole).
 func agToJSON(s agSettings) map[string]any {
 	list := []any{}
 	for _, p := range s.profiles {
@@ -474,14 +475,10 @@ func agToJSON(s agSettings) map[string]any {
 		}
 		list = append(list, m)
 	}
-	out := map[string]any{
+	return map[string]any{
 		"enabled": s.enabled, "allowSubagentDelegation": s.allowDelegation,
 		"subagentFastMode": s.fastMode, "subagentMaxSteps": s.maxSteps, "subagents": s.subagents, "profiles": list,
 	}
-	if rm := agRolesJSON(s.roles); rm != nil {
-		out["roleModels"] = rm
-	}
-	return out
 }
 
 func agAnyList(l []string) []any {

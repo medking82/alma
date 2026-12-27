@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -23,6 +25,9 @@ type agState struct {
 	modelsAsked bool
 	loading     bool
 	models      []chModelOpt
+	roleModels  []chModelOpt // what a role may be given (agLoadRoleModels)
+	rolesAsked  bool
+	rolesWait   bool
 	pick        chModelPick
 	rolePicks   map[string]*chModelPick
 	drafts      map[string]*agDraft
@@ -56,9 +61,45 @@ const (
 	agEffortDefault = "__agent_provider_default_effort__"
 )
 
-// agCommit is commitAgents: onUpdate with the normalized settings.
+// agCommit is commitAgents: onUpdate with the normalized settings. The role
+// models stay as they are.
 func (a *App) agCommit(next agSettings) {
-	a.sw.set("agents", agToJSON(agNormalize(agToJSON(next))))
+	m := agToJSON(agNormalize(agToJSON(next)))
+	if rm := a.sw.raw("agents.roleModels"); rm != nil {
+		m["roleModels"] = rm
+	}
+	a.sw.set("agents", m)
+}
+
+// agPatch is what of settings.agents goes to the server: the fields, and of
+// roleModels the roles, that differ from saved. The server merges, so the rest,
+// which may have changed there since this window read it, is left alone.
+func agPatch(local, saved any) any {
+	l, ok := local.(map[string]any)
+	if !ok {
+		return local
+	}
+	out := agChanged(l, saved)
+	if rm, ok := out["roleModels"].(map[string]any); ok {
+		had, _ := saved.(map[string]any)
+		out["roleModels"] = agChanged(rm, had["roleModels"])
+	}
+	return out
+}
+
+// agChanged compares as JSON: a number typed here is an int, one read is a float64.
+func agChanged(local map[string]any, saved any) map[string]any {
+	had, _ := saved.(map[string]any)
+	out := map[string]any{}
+	for k, v := range local {
+		old, ok := had[k]
+		a, errA := json.Marshal(v)
+		b, errB := json.Marshal(old)
+		if !ok || errA != nil || errB != nil || !bytes.Equal(a, b) {
+			out[k] = deepCopy(v)
+		}
+	}
+	return out
 }
 
 func (a *App) agUpdateProfile(o agSettings, id string, fn func(p *agProfile)) {

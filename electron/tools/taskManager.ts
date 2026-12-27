@@ -399,7 +399,8 @@ export function resumedTaskPrompt(earlier: string | undefined, result: TaskResul
 export function resumeTask(taskId: string, prompt: string, runInBackground?: boolean): TaskRecord | undefined {
     const existing = tasks.get(taskId);
     if (!existing) return undefined;
-    existing.prompt = resumedTaskPrompt(existing.prompt, existing.result, prompt);
+    // The advisor is shown this question and its handoff only, never an earlier one.
+    existing.prompt = existing.subagentType === 'advisor' ? prompt : resumedTaskPrompt(existing.prompt, existing.result, prompt);
     existing.status = 'resumed';
     // The last run's result belongs to that run: kept, TaskOutput would
     // report the new run as running with the old run's error (Discord:

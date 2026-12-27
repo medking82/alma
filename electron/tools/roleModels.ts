@@ -3,7 +3,7 @@ import { databaseService } from '../database-sqlite';
 import { getAIModelByProviderId } from '../ai-model';
 import { parseModelString } from '../model-utils';
 import { providerRegistry } from '../plugins/providerRegistry';
-import { checkModelAgainstBoundary } from '../projectCard';
+import { checkAgentAgainstBoundary, checkModelAgainstBoundary } from '../projectCard';
 import {
     activeRoleForAgent,
     INDEPENDENT_ADVISOR_AGENT_ID,
@@ -46,6 +46,71 @@ function modelIds(list: unknown): string[] {
     return list.map(m => (typeof m === 'string' ? m : (m as { id?: unknown } | null)?.id)).filter((id): id is string => typeof id === 'string' && id !== '');
 }
 
+/** Extra Body fields that only tune sampling or thinking. */
+const TUNING_FIELDS = new Set([
+    'temperature',
+    'top_p',
+    'top_k',
+    'min_p',
+    'typical_p',
+    'presence_penalty',
+    'frequency_penalty',
+    'repetition_penalty',
+    'seed',
+    'reasoning',
+    'reasoning_effort',
+    'thinking',
+    'enable_thinking',
+    'thinking_budget',
+    'verbosity',
+    'service_tier',
+    'chat_template_kwargs',
+]);
+/** The same, inside `reasoning`, `thinking` and `chat_template_kwargs`. */
+const NESTED_TUNING_FIELDS = new Set([
+    'type',
+    'effort',
+    'summary',
+    'enabled',
+    'exclude',
+    'max_tokens',
+    'budget_tokens',
+    'thinking',
+    'enable_thinking',
+    'clear_thinking',
+    'preserve_thinking',
+    'thinking_budget',
+    'reasoning_effort',
+]);
+/** Output limits: harmless for the agents, but they would lift the advisor's cap. */
+const OUTPUT_LIMIT_FIELDS = new Set(['max_tokens', 'max_completion_tokens', 'max_output_tokens']);
+
+/**
+ * The first Extra Body field that could change more than tuning, or null.
+ * These fields are merged over every request (model-overrides.ts) and win, so
+ * `model`, `tools`, `messages` or a gateway's own routing fields would undo
+ * what the role promises. Known tuning is let through; the rest is refused.
+ */
+export function unsafeExtraBodyField(extraBody: string | null | undefined, role: ManagedAgentRole): string | null {
+    if (!extraBody) return null;
+    let extra: unknown;
+    try {
+        extra = JSON.parse(extraBody);
+    } catch {
+        return null; // never merged either
+    }
+    if (!extra) return null;
+    if (typeof extra !== 'object' || Array.isArray(extra)) return '(not an object)';
+    for (const [key, value] of Object.entries(extra)) {
+        if (OUTPUT_LIMIT_FIELDS.has(key) && role !== 'advise') continue;
+        if (!TUNING_FIELDS.has(key)) return key;
+        if (!value || typeof value !== 'object') continue;
+        const nested = Object.entries(value).find(([k, v]) => !NESTED_TUNING_FIELDS.has(k) || (v !== null && typeof v === 'object'));
+        if (nested) return `${key}.${nested[0]}`;
+    }
+    return null;
+}
+
 /** The role that owns a Task to `agentId`, if it is on. */
 export function roleForAgent(agentId: string | undefined): ManagedAgentRole | undefined {
     return agentId ? activeRoleForAgent(getManagedAgentsSettings(), agentId) : undefined;
@@ -68,6 +133,9 @@ export async function requireRoleModel(role: ManagedAgentRole, threadId?: string
         refuse(role, `its agent "${agentId}" is disabled.`);
     }
 
+    const agentError = checkAgentAgainstBoundary(threadId, agentId);
+    if (agentError) refuse(role, agentError);
+
     const { model } = binding;
     const parsed = parseModelString(model);
     if (!parsed) refuse(role, `"${model}" is not a providerId:modelId.`);
@@ -75,11 +143,12 @@ export async function requireRoleModel(role: ManagedAgentRole, threadId?: string
     if (boundaryError) refuse(role, boundaryError);
 
     let digest: string;
-    let listed: string[];
+    // Only what is switched on for the provider: its catalogue also lists
+    // models the person never enabled, or switched off since.
+    let enabled: string[];
     if (providerRegistry.isPluginProvider(parsed.providerId)) {
         digest = roleProviderDigest({ type: 'plugin' });
-        const enabled = (await providerRegistry.getModels(parsed.providerId).catch(() => null)) ?? [];
-        listed = [...modelIds(enabled), ...storedPluginModels(parsed.providerId)];
+        enabled = storedPluginModels(parsed.providerId);
     } else {
         const provider = databaseService.getProviderByIdFromDatabaseOnly(parsed.providerId);
         if (!provider) refuse(role, `provider "${parsed.providerId}" no longer exists.`);
@@ -88,10 +157,12 @@ export async function requireRoleModel(role: ManagedAgentRole, threadId?: string
         // another model than the one asked for, so neither can be promised.
         if (provider.type === 'acp') refuse(role, `"${provider.name}" is an ACP agent, which picks its own tools and model.`);
         digest = roleProviderDigest(provider);
-        listed = [...modelIds(provider.models), ...modelIds(provider.availableModels)];
+        enabled = modelIds(provider.models);
+        const unsafe = unsafeExtraBodyField(provider.availableModels?.find(m => m.id === parsed.modelId)?.extraBody, role);
+        if (unsafe) refuse(role, `the Extra Body of "${parsed.modelId}" sets "${unsafe}", which could change its model, tools or context.`);
     }
     if (binding.provider !== digest) refuse(role, 'its provider changed since the model was confirmed, so it has to be confirmed again.');
-    if (!listed.includes(parsed.modelId)) refuse(role, `model "${parsed.modelId}" is no longer listed by its provider.`);
+    if (!enabled.includes(parsed.modelId)) refuse(role, `model "${parsed.modelId}" is not enabled for its provider.`);
 
     const instance = await getAIModelByProviderId(parsed.providerId, parsed.modelId, { usage: false }).catch(() => null);
     if (!instance) refuse(role, `"${model}" is not available (signed out or not configured).`);
@@ -109,7 +180,7 @@ function storedPluginModels(providerId: string): string[] {
 
 /** Refuses a role task whose role no longer stands as it did when the task was made. */
 export async function checkRoleTask(
-    task: Pick<TaskRecord, 'agentRole' | 'model' | 'subagentType' | 'parentThreadId'>,
+    task: Pick<TaskRecord, 'agentRole' | 'agentProfileId' | 'model' | 'subagentType' | 'parentThreadId'>,
     threadId?: string | null
 ): Promise<void> {
     const role = task.agentRole;
@@ -119,7 +190,8 @@ export async function checkRoleTask(
     }
     const model = await requireRoleModel(role, threadId ?? task.parentThreadId);
     if (task.model !== model) refuse(role, 'its model changed since this task started. Start a new task instead of resuming this one.');
-    if ((role === 'advise') !== (task.subagentType === 'advisor')) refuse(role, 'the task record does not match its role.');
+    const mismatch = task.agentProfileId !== MANAGED_AGENT_ROLE_AGENTS[role] || (role === 'advise') !== (task.subagentType === 'advisor');
+    if (mismatch) refuse(role, 'the task record does not match its role.');
 }
 
 /**

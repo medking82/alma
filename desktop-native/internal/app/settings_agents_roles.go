@@ -3,7 +3,7 @@ package app
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"maps"
+	"log"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -22,8 +22,11 @@ import (
 type agRoleModel struct {
 	model, provider string // provider: agProviderDigest when it was confirmed
 	on              bool
-	cleared         bool // removed here: saved as null, since the server merges
 }
+
+// agRoleTextW is the least width a role's text, and its model field, keep
+// beside their buttons; with less room the buttons go below.
+const agRoleTextW = 160
 
 const agAdvisorID = "independent-advisor"
 
@@ -48,40 +51,53 @@ func agNormalizeRoles(v any) map[string]agRoleModel {
 	in, _ := v.(map[string]any)
 	out := map[string]agRoleModel{}
 	for _, d := range agRoleDefs {
-		raw, ok := in[d.id]
-		if !ok {
-			continue
-		}
-		m, _ := raw.(map[string]any)
+		m, _ := in[d.id].(map[string]any)
 		r := agRoleModel{model: agStr(m["model"], ""), on: agBool(m["enabled"], false)}
 		r.provider, _ = m["provider"].(string)
-		if r.model == "" {
-			r = agRoleModel{cleared: true}
+		if r.model != "" {
+			out[d.id] = r
 		}
-		out[d.id] = r
 	}
 	return out
 }
 
-func agRolesJSON(roles map[string]agRoleModel) map[string]any {
-	if len(roles) == 0 {
-		return nil
+// agSetRole writes one role and nothing else of settings.agents (agPatch sends
+// only that). A cleared one is null, since the server merges.
+func (a *App) agSetRole(id string, r agRoleModel) {
+	var v any
+	if r.model != "" {
+		v = map[string]any{"model": r.model, "enabled": r.on, "provider": r.provider}
 	}
-	out := map[string]any{}
-	for id, r := range roles {
-		if r.cleared {
-			out[id] = nil
-			continue
-		}
-		out[id] = map[string]any{"model": r.model, "enabled": r.on, "provider": r.provider}
-	}
-	return out
+	a.sw.set("agents.roleModels."+id, v)
 }
 
-func (a *App) agSetRole(o agSettings, id string, r agRoleModel) {
-	o.roles = maps.Clone(o.roles)
-	o.roles[id] = r
-	a.agCommit(o)
+// agLoadRoleModels asks for the models a role may be given: the enabled ones
+// (the server refuses any other), and none of an ACP agent's, which brings its
+// own tools and may run another model than the one picked.
+func (a *App) agLoadRoleModels(st *agState) {
+	if st.rolesAsked || a.client == nil {
+		return
+	}
+	st.rolesAsked, st.rolesWait = true, true
+	client := a.client
+	go func() {
+		provs, err := client.CHProviders(a.ctx)
+		if err != nil {
+			log.Printf("settings: role models: %v", err)
+		}
+		var opts []chModelOpt
+		for _, pr := range provs {
+			if pr.Type == "acp" || !pr.Ready() {
+				continue
+			}
+			digest := agProviderDigest(pr)
+			for _, m := range pr.CHEnabledModels() {
+				opts = append(opts, chModelOpt{value: pr.ID + ":" + m.ID, label: agOr(m.Name, m.ID), modelID: m.ID, providerID: pr.ID, providerName: pr.Name,
+					reasoning: m.Capabilities.Reasoning, levels: m.Capabilities.ReasoningLevels, digest: digest})
+			}
+		}
+		a.update(func() { st.roleModels, st.rolesWait = opts, false })
+	}()
 }
 
 type agRoleState int
@@ -105,17 +121,17 @@ func (o agSettings) agRoleStatus(id, agent string, picked *chModelOpt, loading b
 	pr := o.byID(agent)
 	switch {
 	case !o.enabled || !o.subagents:
-		return agRoleBlocked, T("settings.agents.roles.agentsOff", "Agents are switched off, so its tasks are refused.")
+		return agRoleBlocked, T("settings.agents.roles.agentsOff", "Enable managed agents and sub-agents first.")
 	case id == "advise" && pr != nil:
-		return agRoleBlocked, T("settings.agents.roles.idTaken", "One of your own agents uses the id independent-advisor. Rename or delete it to use the advisor.")
+		return agRoleBlocked, T("settings.agents.roles.idTaken", "A custom agent already uses the id independent-advisor.")
 	case id != "advise" && (pr == nil || !pr.enabled):
-		return agRoleBlocked, T("settings.agents.roles.agentPaused", "Its agent is paused in the crew roster, so its tasks are refused.")
+		return agRoleBlocked, T("settings.agents.roles.agentPaused", "Enable this agent in the crew roster first.")
 	case loading:
 		return agRoleLoading, ""
 	case picked == nil:
-		return agRoleBlocked, T("settings.agents.roles.missing", "This model can't be found right now, so its tasks are refused. Pick another model or switch this off.")
+		return agRoleBlocked, T("settings.agents.roles.missing", "This model is unavailable. Choose another model or turn off this role.")
 	case picked.digest != r.provider:
-		return agRoleChanged, T("settings.agents.roles.changed", "This provider's address or type has changed. Its tasks are refused until you confirm the model again.")
+		return agRoleChanged, T("settings.agents.roles.changed", "Provider settings changed. Check and confirm the model again.")
 	}
 	return agRoleActive, ""
 }
@@ -124,28 +140,21 @@ func (o agSettings) agRoleStatus(id, agent string, picked *chModelOpt, loading b
 // (beside them a 600-wide window squeezes the text).
 func (a *App) agRoles(c *ui.Context, p *theme.Palette, st *agState, o agSettings) {
 	T := i18n.T
-	a.agLoadModels(st)
-	// An ACP agent brings its own tools and may run another model than the
-	// one picked, so the server refuses it for a role.
-	var models []chModelOpt
-	for _, m := range st.models {
-		if !m.acp {
-			models = append(models, m)
-		}
-	}
+	a.agLoadRoleModels(st)
 	a2Mark(c, p, "settings-agents-roles", sgRowsCard(c, p, func() {
 		sH3(c, p, T("settings.agents.roles.title", "Role models"), 0)
-		sDesc(c, p, T("settings.agents.roles.desc", "Give a kind of work its own model. While a switch is on, that agent runs on the model you picked or not at all: Alma never swaps in another one."), 0)
+		sDesc(c, p, T("settings.agents.roles.desc", "Each enabled role uses only the model you choose. Calls may incur charges. ACP agents are not supported."), 0)
 	}, func() {
 		for _, d := range agRoleDefs {
 			a.agRoleRow(c.Key(d.id), p, st, o, d.id, d.agent,
-				T("settings.agents.roles."+d.id+".title", d.title), T("settings.agents.roles."+d.id+".desc", d.desc), models)
+				T("settings.agents.roles."+d.id+".title", d.title), T("settings.agents.roles."+d.id+".desc", d.desc))
 		}
 	}))
 }
 
-func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettings, id, agent, title, desc string, models []chModelOpt) {
+func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettings, id, agent, title, desc string) {
 	T := i18n.T
+	models := st.roleModels
 	r := o.roles[id]
 	var picked *chModelOpt
 	for i := range models {
@@ -153,7 +162,7 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 			picked = &models[i]
 		}
 	}
-	state, why := o.agRoleStatus(id, agent, picked, st.loading)
+	state, why := o.agRoleStatus(id, agent, picked, st.rolesWait)
 	display := T("settings.agents.roles.choose", "Choose a model")
 	if picked != nil {
 		display = picked.label + " · " + picked.providerName
@@ -167,9 +176,9 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 				next.provider = m.digest
 			}
 		}
-		a.agSetRole(o, id, next)
+		a.agSetRole(id, next)
 	}
-	spec := sRowSpec{title: title, desc: desc, alert: why, control: func() {
+	spec := sRowSpec{textW: agRoleTextW, title: title, desc: desc, alert: why, control: func() {
 		box := ui.Box(c)
 		if r.model == "" {
 			box.Opacity(0.5)
@@ -177,12 +186,12 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 		box.Children(func() {
 			if sSwitch(c, p, title, r.on) && r.model != "" {
 				r.on = !r.on
-				a.agSetRole(o, id, r)
+				a.agSetRole(id, r)
 			}
 		})
 	}, below: func() {
-		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-			trig := agModelTrigger(c, p, title+": "+display, display).Grow(1).MinWidth(0).MaxWidth(320).Disabled(st.loading && len(models) == 0)
+		ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+			trig := agModelTrigger(c, p, title+": "+display, display).Grow(1).Shrink(1).Basis(agRoleTextW).MinWidth(0).MaxWidth(320).Disabled(st.rolesWait && len(models) == 0)
 			if st.rolePicks == nil {
 				st.rolePicks = map[string]*chModelPick{}
 			}
@@ -205,14 +214,14 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 		})
 	}}
 	if r.model != "" {
-		spec.reset = func() { a.agSetRole(o, id, agRoleModel{cleared: true}) }
+		spec.reset = func() { a.agSetRole(id, agRoleModel{}) }
 	}
 	switch state {
 	case agRoleActive:
 		spec.badge = func() { sBadge(c, p, T("settings.agents.roles.active", "In use"), p.Foreground, p.Muted) }
 	case agRoleBlocked, agRoleChanged:
 		spec.badge = func() {
-			sBadge(c, p, T("settings.agents.roles.blocked", "Refusing tasks"), p.Destructive, p.Destructive.Alpha(0.1))
+			sBadge(c, p, T("settings.agents.roles.blocked", "Unavailable"), p.Destructive, p.Destructive.Alpha(0.1))
 		}
 	}
 	sRowOf(c, p, spec)

@@ -16,12 +16,16 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
-// roleProviders are a provider with two models and an ACP agent.
+// roleProviders are a provider with three models enabled and a fourth only in
+// its catalogue, and an ACP agent that is ready to use.
 func roleProviders(w http.ResponseWriter, r *http.Request) bool {
 	switch r.URL.Path {
 	case "/api/providers":
-		w.Write([]byte(`[{"id":"ex","name":"Example","type":"custom","baseURL":"https://example.test/v1/","apiFormat":"openai-chat","apiKey":"k","enabled":true},
-			{"id":"agy","name":"Antigravity","type":"acp","enabled":true}]`))
+		w.Write([]byte(`[{"id":"ex","name":"Example","type":"custom","baseURL":"https://example.test/v1/","apiFormat":"openai-chat","enabled":true,
+                       "models":["small","large","vendor/tagged:free"],
+                       "availableModels":[{"id":"small","name":"Small 1"},{"id":"large","name":"Large 2 with a rather long display name"},
+                               {"id":"vendor/tagged:free","name":"Tagged 3"},{"id":"spare","name":"Catalogue only"}]},
+                       {"id":"agy","name":"Antigravity","type":"acp","apiKey":"k","enabled":true,"models":["gem"],"availableModels":[{"id":"gem","name":"Gem"}]}]`))
 	case "/api/providers/ex/models":
 		w.Write([]byte(`{"models":[{"id":"small","name":"Small 1"},{"id":"large","name":"Large 2 with a rather long display name"}]}`))
 	case "/api/providers/agy/models":
@@ -50,12 +54,49 @@ func TestSettingsAgentRolesData(t *testing.T) {
 	if _, ok := agToJSON(agNormalize(map[string]any{}))["roleModels"]; ok {
 		t.Error("untouched settings gained roleModels")
 	}
-	// A cleared role is sent as null: the server merges, so leaving it out
-	// would keep it.
-	in := map[string]any{"roleModels": map[string]any{"review": nil, "advise": map[string]any{"model": "a:b", "enabled": true, "provider": "d"}}}
-	raw, _ := json.Marshal(agToJSON(agNormalize(agToJSON(agNormalize(in))))["roleModels"])
-	if string(raw) != `{"advise":{"enabled":true,"model":"a:b","provider":"d"},"review":null}` {
-		t.Errorf("round trip %s", raw)
+	// Only what differs from the server's copy is sent, whose numbers are read
+	// as float64. A cleared role goes as null: the server merges.
+	tree := agToJSON(agNormalize(nil))
+	tree["roleModels"] = map[string]any{
+		"advise":   map[string]any{"model": "a:b", "enabled": true, "provider": "d"},
+		"review":   map[string]any{"model": "a:c", "enabled": true, "provider": "d"},
+		"research": nil,
+	}
+	raw, err := json.Marshal(map[string]any{"agents": tree})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := func(n int) func(a *App) {
+		return func(a *App) {
+			o := agNormalize(a.sw.get("agents"))
+			o.maxSteps = n
+			a.agCommit(o)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(a *App)
+		want string
+	}{
+		{"same number", steps(agStepsDefault), `{}`},
+		{"other number", steps(81), `{"subagentMaxSteps":81}`},
+		{"role set", func(a *App) { a.agSetRole("implement", agRoleModel{model: "ex:t:free", provider: "d"}) }, `{"roleModels":{"implement":{"enabled":false,"model":"ex:t:free","provider":"d"}}}`},
+		{"role cleared", func(a *App) { a.agSetRole("review", agRoleModel{}) }, `{"roleModels":{"review":null}}`},
+		{"role cleared, then a number", func(a *App) { a.agSetRole("review", agRoleModel{}); steps(81)(a) }, `{"roleModels":{"review":null},"subagentMaxSteps":81}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var saved map[string]any
+			if err := json.Unmarshal(raw, &saved); err != nil {
+				t.Fatal(err)
+			}
+			a := &App{}
+			a.sw.begin(saved)
+			tc.edit(a)
+			got, err := json.Marshal(agPatch(a.sw.local["agents"], a.sw.saved["agents"]))
+			if err != nil || string(got) != tc.want {
+				t.Errorf("patch %s (%v), want %s", got, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -76,6 +117,9 @@ func TestSettingsAgentRoles(t *testing.T) {
 	sh.frames(20)
 	if sh.tt.HasText("Gem") {
 		t.Error("the picker offers an ACP agent, which every role refuses")
+	}
+	if sh.tt.HasText("Catalogue only") {
+		t.Error("the picker offers a model that is not enabled, which every role refuses")
 	}
 	sh.click(t, "Small 1")
 	sh.waitPut(t, 1)
@@ -98,6 +142,16 @@ func TestSettingsAgentRoles(t *testing.T) {
 	if v, ok := sh.lastRoles()["implement"]; !ok || v != nil {
 		t.Fatalf("cleared: %v", sh.lastRoles())
 	}
+	// A model id may hold a colon itself, and only the edited role is saved.
+	sh.frames(20)
+	sh.click(t, "Research: Choose a model")
+	sh.frames(20)
+	sh.click(t, "Tagged 3")
+	sh.waitPut(t, 4)
+	r, _ = sh.lastRoles()["research"].(map[string]any)
+	if r["model"] != "ex:vendor/tagged:free" || r["provider"] != roleDigest || len(sh.lastRoles()) != 1 {
+		t.Fatalf("picked by an id with a colon: %v", sh.lastRoles())
+	}
 }
 
 // A role that is on and would be refused says so, with the reason.
@@ -109,18 +163,19 @@ func TestSettingsAgentRolesRefusing(t *testing.T) {
 		agents map[string]any
 		want   string
 	}{
-		"gone":    {map[string]any{"roleModels": map[string]any{"review": role("ex:gone", roleDigest)}}, "can't be found right now"},
-		"acp":     {map[string]any{"roleModels": map[string]any{"review": role("agy:gem", roleDigest)}}, "can't be found right now"},
-		"off":     {map[string]any{"enabled": false, "roleModels": map[string]any{"review": role("ex:small", roleDigest)}}, "Agents are switched off"},
-		"paused":  {map[string]any{"profiles": []any{map[string]any{"id": "evaluator", "name": "E", "enabled": false}}, "roleModels": map[string]any{"review": role("ex:small", roleDigest)}}, "paused in the crew roster"},
+		"gone":    {map[string]any{"roleModels": map[string]any{"review": role("ex:gone", roleDigest)}}, "This model is unavailable"},
+		"spare":   {map[string]any{"roleModels": map[string]any{"review": role("ex:spare", roleDigest)}}, "This model is unavailable"},
+		"acp":     {map[string]any{"roleModels": map[string]any{"review": role("agy:gem", roleDigest)}}, "This model is unavailable"},
+		"off":     {map[string]any{"enabled": false, "roleModels": map[string]any{"review": role("ex:small", roleDigest)}}, "Enable managed agents"},
+		"paused":  {map[string]any{"profiles": []any{map[string]any{"id": "evaluator", "name": "E", "enabled": false}}, "roleModels": map[string]any{"review": role("ex:small", roleDigest)}}, "Enable this agent in the crew roster"},
 		"taken":   {map[string]any{"profiles": []any{map[string]any{"id": agAdvisorID, "name": "Mine"}}, "roleModels": map[string]any{"advise": role("ex:small", roleDigest)}}, "uses the id independent-advisor"},
-		"changed": {map[string]any{"roleModels": map[string]any{"review": role("ex:small", "old")}}, "until you confirm the model again"},
+		"changed": {map[string]any{"roleModels": map[string]any{"review": role("ex:small", "old")}}, "Check and confirm the model again"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sh := newSettingsHarnessWith(t, "agents", 1400, roleProviders)
 			sh.a.sw.set("agents", tc.agents)
 			sh.frames(40)
-			if text := strings.Join(sh.tt.Texts(), "\n"); !strings.Contains(text, tc.want) || !sh.tt.HasText("Refusing tasks") || sh.tt.HasText("In use") {
+			if text := strings.Join(sh.tt.Texts(), "\n"); !strings.Contains(text, tc.want) || !sh.tt.HasText("Unavailable") || sh.tt.HasText("In use") {
 				t.Fatalf("want %q in %q", tc.want, sh.tt.Texts())
 			}
 			if name != "changed" {
