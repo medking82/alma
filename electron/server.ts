@@ -376,6 +376,7 @@ import {
     syncAcpSessionModel,
     syncAcpSessionEffort,
     syncAcpSessionFast,
+    syncAcpSessionUltracode,
     usesModelConfigOption,
     acpSupportsFast,
     acpSupportsUltrafast,
@@ -14545,7 +14546,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                     throw new Error('Thread ID is required for ACP provider');
                 }
                 const acpConfig = await this.buildAcpSessionConfig(provider, modelId, options.workspacePath, options.requestThreadId || options.threadId);
-                if (options.ultracode) acpConfig.ultracode = true;
+                if (options.ultracode) {
+                    acpConfig.ultracode = true;
+                    if (provider.acpCommand !== 'claude-agent-acp') acpConfig.ultracodeEffort = options.reasoningEffort;
+                }
                 if (options.requestThreadId) acpConfig.requestThreadId = options.requestThreadId;
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
@@ -14662,6 +14666,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     } catch (fastError) {
                         console.warn(`[ACP] Could not set session Fast ${options?.fastMode}:`, fastError);
                     }
+                    await syncAcpSessionUltracode(rawModel, !!options.ultracode, provider.acpCommand === 'claude-agent-acp');
                     if (rawModel.sessionResponse) {
                         this.recordAcpEffortLevels(
                             provider.id,
@@ -31005,7 +31010,10 @@ ${memoryList}`;
             (databaseService.getThreadById(threadId)?.metadata as { ultrafast?: unknown } | null | undefined)?.ultrafast === true;
         if (!isPluginProvider && provider?.type === 'acp' && GO_ACP_URL && attempt.goDriven) {
             const config = await this.buildAcpSessionConfig(provider, modelId, turn.workspacePath || undefined, threadId);
-            if (ultracode) config.ultracode = true;
+            if (ultracode) {
+                config.ultracode = true;
+                if (provider.acpCommand !== 'claude-agent-acp') config.ultracodeEffort = acpReasoningEffort;
+            }
             acpSessionManager.recordLinkedProviderModels(config);
             // A session Node opened for the thread (one of its retries) gives way.
             await acpSessionManager.cleanupLocalSessions(threadId);

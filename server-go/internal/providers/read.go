@@ -14,11 +14,17 @@ import (
 // Other ACP agents can advertise xhigh without supporting Claude workflows.
 func SupportsUltracode(row, caps *jsonx.Object) bool {
 	cmd, _ := row.Val("acpCommand").(string)
-	if cmd != "claude-code-acp" && cmd != "acp-extension-claude" {
+	if cmd != "claude-code-acp" && cmd != "acp-extension-claude" && cmd != "claude-agent-acp" {
 		return false
 	}
 	levels, _ := caps.Val("acpEffortLevels").([]any)
-	return len(levels) > 0
+	// Model eligibility is independent of the selected effort.
+	for _, v := range levels {
+		if v == "xhigh" {
+			return true
+		}
+	}
+	return false
 }
 
 // caps runs capability ops; every result must be an object.

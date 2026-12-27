@@ -126,7 +126,7 @@ func TestG279c2bIdleACP(t *testing.T) {
 	}
 
 	// The model and medium alone never enable workflows.
-	if _, err := db.Exec(`UPDATE providers SET acp_command='claude-code-acp', available_models='[{"id":"opus","capabilities":{"acpEffortLevels":["medium"]}}]' WHERE id='a'`); err != nil {
+	if _, err := db.Exec(`UPDATE providers SET acp_command='claude-code-acp', available_models='[{"id":"opus","capabilities":{"acpEffortLevels":["medium","xhigh"]}}]' WHERE id='a'`); err != nil {
 		t.Fatal(err)
 	}
 	q.ProvOpts = g279c2Obj(t, `{"threadId":"t1","providerId":"a","modelId":"opus","provider":{"type":"acp"},"modelSupportsReasoning":true,"reasoning":{"requested":"medium"}}`)

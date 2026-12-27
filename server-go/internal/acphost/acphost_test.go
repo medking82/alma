@@ -64,9 +64,11 @@ type fakeAgent struct {
 	sets    []string
 	// fastModel, when set, makes session/new advertise codex-acp's
 	// "fast-mode" option while that model is current.
-	fastModel string
-	fast      string
-	promptFn  func(context.Context, *acp.Connection) (any, error)
+	nativeWorkflow bool
+	workflow       bool
+	fastModel      string
+	fast           string
+	promptFn       func(context.Context, *acp.Connection) (any, error)
 }
 
 // configOptions is the agent's configOptions (a.mu held).
@@ -79,6 +81,9 @@ func (a *fakeAgent) configOptions() []any {
 		jsjson.Obj("id", "model", "name", "Model", "category", "model", "type", "select", "currentValue", a.model,
 			"options", []any{jsjson.Obj("value", "default"), jsjson.Obj("value", "opus")}),
 		jsjson.Obj("id", "effort", "name", "Effort", "category", "thought_level", "type", "select", "currentValue", a.effort, "options", vals),
+	}
+	if a.nativeWorkflow {
+		opts = append(opts, jsjson.Obj("id", "ultracode", "type", "boolean", "currentValue", a.workflow))
 	}
 	if a.fastModel != "" && a.model == a.fastModel {
 		opts = append(opts, jsjson.Obj("id", "fast-mode", "name", "Fast mode", "category", "speed", "type", "select", "currentValue", a.fast,
@@ -131,6 +136,14 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 			_ = json.Unmarshal(b, &req)
 			a.mu.Lock()
 			defer a.mu.Unlock()
+			if req.ConfigID == "ultracode" {
+				var wire struct{ Value bool }
+				if err := json.Unmarshal(b, &wire); err != nil {
+					return nil, err
+				}
+				a.workflow = wire.Value
+				return jsjson.Obj("configOptions", a.configOptions()), nil
+			}
 			a.sets = append(a.sets, req.ConfigID+"="+req.Value)
 			if req.ConfigID == "model" {
 				a.model = req.Value
@@ -138,6 +151,7 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 				a.fast = req.Value
 			} else {
 				a.effort = req.Value
+				a.workflow = false
 			}
 			return jsjson.Obj("configOptions", a.configOptions()), nil
 		}
@@ -348,14 +362,12 @@ func TestUltracodeSessionSwitch(t *testing.T) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if got := strings.Join(a.sets, ","); !strings.Contains(got, "effort=medium,model=opus,effort=high") {
-		t.Fatalf("effort did not change on the reused session: %s", got)
-	}
-	if len(a.sessionParams) != 3 {
-		t.Fatalf("expected 3 sessions, got %d", len(a.sessionParams))
+	if len(a.sessionParams) != 4 {
+		t.Fatalf("expected 4 sessions, got %d", len(a.sessionParams))
 	}
 	for i, params := range a.sessionParams {
-		if strings.Contains(params, `"ultracode":true`) != (i == 1) {
+		effort := []string{"", "medium", "high", ""}[i]
+		if strings.Contains(params, `"ultracode":true`) != (effort != "") || (effort != "" && !strings.Contains(params, `"effort":"`+effort+`"`)) {
 			t.Fatalf("session %d: %s", i, params)
 		}
 	}
@@ -814,5 +826,25 @@ func TestLiveContextUsageUpdatesAcrossCompactionOnlyForActiveSession(t *testing.
 	}
 	if got := hub2.got(); strings.Join(got, "\n") != strings.Join(want2, "\n") {
 		t.Fatalf("compact-window events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
+	}
+}
+
+func TestNativeUltracodeAfterEffort(t *testing.T) {
+	a := &fakeAgent{nativeWorkflow: true, efforts: []string{"default", "medium", "high", "xhigh"}}
+	h, _ := newHost(t, a, nil)
+	c := cfg
+	c.Command, c.Ultracode = "claude-agent-acp", true
+	for _, level := range []string{"medium", "high"} {
+		p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "claude", ModelID: "opus",
+			ACP: &nodebridge.TurnACP{Config: c, AcpCommand: c.Command, ReasoningEffort: level}}
+		if _, err := h.Model(context.Background(), p, nil); err != nil {
+			t.Fatal(err)
+		}
+		a.mu.Lock()
+		ok := a.workflow && a.effort == level && a.news == 1
+		a.mu.Unlock()
+		if !ok {
+			t.Fatalf("workflows were not restored on the same session at %s", level)
+		}
 	}
 }

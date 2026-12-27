@@ -180,7 +180,7 @@ export function withClaudeCodeCompactWindow<T extends Record<string, string | un
 }
 
 export function supportsClaudeUltracode(command?: string | null, levels?: readonly string[]): boolean {
-    return (command === 'claude-code-acp' || command === 'acp-extension-claude') && !!levels?.length;
+    return (command === 'claude-code-acp' || command === 'acp-extension-claude' || command === 'claude-agent-acp') && !!levels?.includes('xhigh');
 }
 
 /**
@@ -197,7 +197,7 @@ export function supportsClaudeUltracode(command?: string | null, levels?: readon
  * `modelConfig` is CLAUDE_MODEL_CONFIG: the adapter reads it only when no
  * settings are given, so what it carries goes in with them.
  */
-export function claudeCodeSessionMeta(isClaudeCode: boolean, window: number | undefined, modelConfig?: string, ultracode = false): Record<string, unknown> | undefined {
+export function claudeCodeSessionMeta(isClaudeCode: boolean, window: number | undefined, modelConfig?: string, ultracode = false, effort?: string): Record<string, unknown> | undefined {
     if (!isClaudeCode || (window === undefined && !ultracode)) return undefined;
     let model: Record<string, unknown> = {};
     try {
@@ -211,5 +211,7 @@ export function claudeCodeSessionMeta(isClaudeCode: boolean, window: number | un
         ...(ultracode ? { ultracode: true } : {}),
         ...(window !== undefined ? { autoCompactEnabled: true, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) } } : {}),
     };
-    return { claudeCode: { options: { settings } } };
+    // SDK effort supports session-only Max, which settings.effortLevel drops.
+    const initial = ultracode && effort && ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort);
+    return { claudeCode: { options: { settings, ...(initial ? { effort } : {}) } } };
 }

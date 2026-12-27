@@ -417,12 +417,13 @@ func ApplySessionFast(ctx context.Context, m ModelTarget, fast, ultra bool) (Eff
 // ModelPin is syncAcpSessionModel's pin: the model (and thinking depth and
 // Fast) a language model keeps across the sessions its provider opens.
 type ModelPin struct {
-	mu        sync.Mutex
-	modelID   string
-	effort    string
-	fast      *bool
-	ultra     bool
-	appliedID string
+	mu                       sync.Mutex
+	modelID                  string
+	effort                   string
+	fast                     *bool
+	ultra                    bool
+	workflow, nativeWorkflow bool
+	appliedID                string
 }
 
 // Sync is syncAcpSessionModel: pin modelID and apply it now. The session is
@@ -470,10 +471,11 @@ func (p *ModelPin) SyncFast(ctx context.Context, m ModelTarget, fast *bool, ultr
 // its first prompt.
 func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 	p.mu.Lock()
+	workflow, native := p.workflow, p.nativeWorkflow
 	pinned, effort, fast, ultra, applied := p.modelID, p.effort, p.fast, p.ultra, p.appliedID
 	p.mu.Unlock()
 	sid := m.SessionID()
-	if (pinned == "" && effort == "" && fast == nil) || sid == "" || sid == applied {
+	if (pinned == "" && effort == "" && fast == nil && !workflow && !native) || sid == "" || sid == applied {
 		return
 	}
 	if pinned != "" && (UsesModelConfigOption(m) || m.CurrentModelID() != pinned) {
@@ -492,7 +494,57 @@ func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 			log.Printf("[ACP] Could not re-apply Fast %v to new session %s: %v", *fast, sid, err)
 		}
 	}
+	if err := applyUltracode(ctx, m, workflow, native); err != nil {
+		log.Printf("[ACP] Could not restore Ultracode: %v", err)
+		return
+	}
 	p.mu.Lock()
 	p.appliedID = sid
 	p.mu.Unlock()
+}
+
+// SyncUltracode runs after effort because the agent may rebuild its options.
+func (p *ModelPin) SyncUltracode(ctx context.Context, m ModelTarget, on, native bool) error {
+	p.mu.Lock()
+	p.workflow, p.nativeWorkflow = on, native
+	p.mu.Unlock()
+	return applyUltracode(ctx, m, on, native)
+}
+
+func applyUltracode(ctx context.Context, m ModelTarget, on, native bool) error {
+	if (!native && !on) || m.SessionID() == "" {
+		return nil
+	}
+	if r := m.SessionResponse(); r != nil {
+		for _, o := range r.ConfigOptions {
+			if o.ID != "ultracode" {
+				continue
+			}
+			v := "off"
+			if on {
+				v = "on"
+			}
+			if o.Type == "boolean" {
+				if o.CurrentValue == on {
+					return nil
+				}
+				if on {
+					v = "true"
+				} else {
+					v = "false"
+				}
+			} else if isSelect(&o) && contains(optionValues(&o), v) {
+				if o.CurrentValue == v {
+					return nil
+				}
+			} else {
+				return errors.New("unrecognized Ultracode option")
+			}
+			return SetConfigOption(ctx, m, "ultracode", v)
+		}
+	}
+	if native && on {
+		return errors.New("Ultracode unavailable for this session")
+	}
+	return nil
 }

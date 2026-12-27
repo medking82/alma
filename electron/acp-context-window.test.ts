@@ -229,7 +229,11 @@ describe('withClaudeCodeCompactWindow', () => {
 describe('claudeCodeSessionMeta', () => {
     it('only offers workflow mode on Claude Code with effort options', () => {
         expect(supportsClaudeUltracode('claude-code-acp', ['xhigh'])).toBe(true);
-        expect(supportsClaudeUltracode('acp-extension-claude', ['high'])).toBe(true);
+        expect(supportsClaudeUltracode('acp-extension-claude', ['high'])).toBe(false);
+        expect(supportsClaudeUltracode('claude-agent-acp', ['xhigh'])).toBe(true);
+        expect(claudeCodeSessionMeta(true, undefined, undefined, true, 'max')).toEqual({
+            claudeCode: { options: { effort: 'max', settings: { ultracode: true } } },
+        });
         expect(supportsClaudeUltracode('codex-acp', ['xhigh'])).toBe(false);
         expect(claudeCodeSessionMeta(false, undefined, undefined, true)).toBeUndefined();
         expect(claudeCodeSessionMeta(true, undefined, undefined, true)).toEqual({

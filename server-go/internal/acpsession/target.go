@@ -55,7 +55,11 @@ func (t *modelTarget) SetSessionConfigOption(ctx context.Context, sessionID, con
 	if conn == nil {
 		return nil, ErrNoConnection
 	}
-	resp, err := conn.SetSessionConfigOption(ctx, jsjson.Obj("sessionId", sessionID, "configId", configID, "value", value))
+	var wire any = value
+	if configID == "ultracode" && (value == "true" || value == "false") {
+		wire = value == "true"
+	}
+	resp, err := conn.SetSessionConfigOption(ctx, jsjson.Obj("sessionId", sessionID, "configId", configID, "value", wire))
 	if err != nil {
 		return nil, err
 	}

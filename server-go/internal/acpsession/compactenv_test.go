@@ -53,7 +53,7 @@ func TestClaudeCodeSessionMeta(t *testing.T) {
 		{false, 200000, "", ""},
 	} {
 		got := ""
-		if meta := ClaudeCodeSessionMeta(c.claude, c.window, c.config, false); meta != nil {
+		if meta := ClaudeCodeSessionMeta(c.claude, c.window, c.config, false, ""); meta != nil {
 			b, err := json.Marshal(meta)
 			if err != nil {
 				t.Fatal(err)
@@ -98,12 +98,12 @@ func TestUltracodeSession(t *testing.T) {
 	if plain.sameAgent(on) || on.sameAgent(plain) || !on.sameAgent(on) {
 		t.Fatal("must restart only on a mode change")
 	}
-	if ClaudeCodeSessionMeta(false, 0, "", true) != nil {
+	if ClaudeCodeSessionMeta(false, 0, "", true, "") != nil {
 		t.Fatal("non-Claude agent received Claude settings")
 	}
-	meta := ClaudeCodeSessionMeta(true, 0, `{"availableModels":["opus"]}`, true)
+	meta := ClaudeCodeSessionMeta(true, 0, `{"availableModels":["opus"]}`, true, "max")
 	b, err := json.Marshal(meta)
-	if err != nil || string(b) != `{"claudeCode":{"options":{"settings":{"availableModels":["opus"],"ultracode":true}}}}` {
+	if err != nil || string(b) != `{"claudeCode":{"options":{"settings":{"availableModels":["opus"],"ultracode":true},"effort":"max"}}}` {
 		t.Fatalf("unexpected session metadata %s (%v)", b, err)
 	}
 }
