@@ -246,9 +246,10 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		return nil, fmt.Errorf("ACP turn without a session config")
 	}
 	cfg := p.ACP.Config
+	native := p.ACP.AcpCommand == "claude-agent-acp"
 	// acp-extension-claude sends effortLevel alone, which clears workflows
 	// when the level changes. Start the SDK at the requested level instead.
-	if cfg.Ultracode && p.ACP.AcpCommand != "claude-agent-acp" {
+	if cfg.Ultracode && !native {
 		cfg.UltracodeEffort = p.ACP.ReasoningEffort
 	}
 	m, err := h.session(p.ThreadID, p.ProviderID, cfg, p.ACP.Source)
@@ -263,6 +264,9 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 			h.d.Log("[ACP] Agent failed to start: %v", err)
 			h.mgr.CleanupForProvider(p.ThreadID, p.ProviderID)
 			return nil, said
+		}
+		if native && cfg.Ultracode {
+			return nil, err
 		}
 		h.d.Log("[ACP] Error initializing session: %v", err)
 	}
@@ -280,8 +284,8 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	if pin == nil {
 		pin = &acpsession.ModelPin{}
 		h.pins[m] = pin
-		m.SetAfterStartSession(func(sctx context.Context) {
-			pin.AfterStartSession(sctx, target)
+		m.SetAfterStartSession(func(sctx context.Context) error {
+			return pin.AfterStartSession(sctx, target)
 		})
 	}
 	h.mu.Unlock()
@@ -295,6 +299,9 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		}
 	} else {
 		if method, err := pin.Sync(ctx, target, normalized); err != nil {
+			if native && cfg.Ultracode {
+				return nil, fmt.Errorf("Claude Ultracode: setting model %q: %w", normalized, err)
+			}
 			h.d.Log("[ACP] Could not set session model %q: %v", normalized, err)
 		} else {
 			cur := m.CurrentModelID()
@@ -318,7 +325,7 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	} else if res == acpsession.EffortApplied {
 		h.d.Log("[ACP] Session Fast: applied %v (Ultrafast: %v)", *p.ACP.FastMode, p.ACP.Ultrafast)
 	}
-	if err := pin.SyncUltracode(ctx, target, cfg.Ultracode, p.ACP.AcpCommand == "claude-agent-acp"); err != nil {
+	if err := pin.SyncUltracode(ctx, target, cfg.Ultracode, native); err != nil {
 		return nil, fmt.Errorf("Claude Ultracode: %w", err)
 	}
 	if r := target.SessionResponse(); r != nil {
