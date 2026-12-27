@@ -1977,6 +1977,13 @@
                 "none": "禁用技能",
                 "noneDesc": "默认禁用技能（纯对话模式）"
             },
+            "slashSkillBehavior": {
+                "title": "选中 /$ 技能时",
+                "insert": "插入草稿",
+                "insertDesc": "可以继续写需求或选择其他技能，写完再发送。",
+                "send": "立即发送",
+                "sendDesc": "会发送整条草稿。需要补充参数的技能仍会等待输入。"
+            },
             "agentFollowUpBehavior": {
                 "title": "智能体工作时按回车",
                 "agent": "交给智能体",

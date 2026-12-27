@@ -98,6 +98,7 @@ func a2Pulse(t time.Duration) (spread, alpha float32) {
 var a2ChatRadioID = map[string]string{
 	"chat.defaultToolSelection":  "settings-chat-tool-selection",
 	"chat.defaultSkillSelection": "settings-chat-skill-selection",
+	"chat.slashSkillBehavior":    "settings-chat-slash-skill",
 	"chat.followUpBehavior":      "settings-chat-follow-up",
 	"chat.agentFollowUpBehavior": "settings-chat-agent-follow-up",
 }

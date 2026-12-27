@@ -32,6 +32,7 @@ func init() {
 		"chat.autoCollapseReasoning":          false,
 		"chat.defaultToolSelection":           "auto",
 		"chat.defaultSkillSelection":          "auto",
+		"chat.slashSkillBehavior":             "insert",
 		"chat.listUnpickedSkills":             true,
 		"chat.autoSelectWaitSeconds":          2.0,
 		"chat.soundEffects.enabled":           false,
@@ -154,6 +155,7 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 		sGroup(c.Key("tools"), p, T("settings.groups.tools", "Tools"), func() {
 			chatSelectRow(c, p, s, "chat.defaultToolSelection", "settings.chat.defaultToolSelection")
 			chatSelectRow(c, p, s, "chat.defaultSkillSelection", "settings.chat.defaultSkillSelection")
+			chatSelectRow(c, p, s, "chat.slashSkillBehavior", "settings.chat.slashSkillBehavior", "insert", "send")
 			a.chatSkillModel(c, p)
 		})
 		a.chatSelectionActions(c.Key("selection"), p)

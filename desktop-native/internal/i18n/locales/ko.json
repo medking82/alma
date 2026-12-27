@@ -1979,6 +1979,13 @@
                 "none": "Skill 없음",
                 "noneDesc": "기본으로 skill을 비활성화해요 (순수 대화 모드)"
             },
+            "slashSkillBehavior": {
+                "title": "/$ Skill 선택 시",
+                "insert": "초안에 추가",
+                "insertDesc": "보내기 전에 요청을 적거나 다른 skill을 선택할 수 있어요.",
+                "send": "바로 보내기",
+                "sendDesc": "초안 전체를 보내요. 입력이 필요한 skill은 기다려요."
+            },
             "agentFollowUpBehavior": {
                 "title": "에이전트 작업 중 Enter 키",
                 "agent": "에이전트에게 전달",

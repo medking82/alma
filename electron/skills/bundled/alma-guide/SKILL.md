@@ -52,6 +52,11 @@ Order of trust when answering:
   / for commands".
   - `@` mentions files, `/` lists commands, prompts and skills (prompts are
     made in Settings › Prompts).
+  - Press Enter or click a `/$` skill in the picker to insert it into the
+    draft. Add instructions or another skill, then send as usual. To send
+    the whole draft on selection, choose **Send immediately** under
+    Settings › Chat › Tools › **When you select a /$ skill**. Skills that
+    ask for input still wait.
   - Buttons: Attach files, the model menu (Cmd/Ctrl+Shift+M; star a model to
     add it to Favorites), reasoning effort (Cmd/Ctrl+Shift+E steps it),
     **Tools & Skills** (per-chat choice; "Auto" lets Alma pick), MCP

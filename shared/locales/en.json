@@ -1979,6 +1979,13 @@
                 "none": "No Skills",
                 "noneDesc": "Disable skills by default (pure conversation mode)"
             },
+            "slashSkillBehavior": {
+                "title": "When you select a /$ skill",
+                "insert": "Insert into draft",
+                "insertDesc": "Add instructions or choose another skill before sending.",
+                "send": "Send immediately",
+                "sendDesc": "Sends the entire draft unless the skill asks for input."
+            },
             "agentFollowUpBehavior": {
                 "title": "Enter while an agent works",
                 "agent": "Hand it to the agent",

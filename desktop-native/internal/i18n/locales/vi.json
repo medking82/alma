@@ -1961,6 +1961,13 @@
                 "none": "Không dùng kỹ năng",
                 "noneDesc": "Tắt kỹ năng mặc định (chế độ trò chuyện thuần)"
             },
+            "slashSkillBehavior": {
+                "title": "Khi chọn kỹ năng /$",
+                "insert": "Chèn vào bản nháp",
+                "insertDesc": "Bạn có thể thêm hướng dẫn hoặc chọn kỹ năng khác trước khi gửi.",
+                "send": "Gửi ngay",
+                "sendDesc": "Gửi toàn bộ bản nháp trừ khi kỹ năng cần bạn nhập thêm thông tin."
+            },
             "followUpBehavior": {
                 "title": "Tin nhắn tiếp theo",
                 "queue": "Xếp hàng",

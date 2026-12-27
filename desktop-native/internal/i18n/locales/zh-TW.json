@@ -1949,6 +1949,13 @@
                 "none": "停用技能",
                 "noneDesc": "預設停用技能（純對話模式）"
             },
+            "slashSkillBehavior": {
+                "title": "選取 /$ 技能時",
+                "insert": "插入草稿",
+                "insertDesc": "可以繼續寫需求或選取其他技能，寫完再送出。",
+                "send": "立即送出",
+                "sendDesc": "會送出整份草稿。需要補充參數的技能仍會等候輸入。"
+            },
             "followUpBehavior": {
                 "title": "跟進訊息",
                 "queue": "排隊",

@@ -118,7 +118,10 @@ func (a *App) tkSlashItems(items []cmpSlashItem, key, search, lower string) []cm
 func (a *App) tkSlashPick(it cmpSlashItem, base string, submit func(string) bool) (string, bool) {
 	switch it.kind {
 	case cmpSlashACP:
-		if it.hint != "" {
+		// Codex lists skills as $name without an input hint. Leave the
+		// draft editable unless the user opted into sending on selection.
+		skill := strings.HasPrefix(it.name, "$")
+		if it.hint != "" || skill && a.settingAt("chat.slashSkillBehavior") != "send" {
 			if base == "" {
 				return "/" + it.name + " ", true
 			}

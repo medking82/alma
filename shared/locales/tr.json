@@ -1976,6 +1976,13 @@
         "none": "Skill Yok",
         "noneDesc": "Skill'leri varsayılan olarak devre dışı bırak (saf sohbet modu)"
       },
+      "slashSkillBehavior": {
+        "title": "/$ becerisi seçildiğinde",
+        "insert": "Taslağa ekle",
+        "insertDesc": "Göndermeden önce talimat ekleyebilir veya başka bir beceri seçebilirsiniz.",
+        "send": "Hemen gönder",
+        "sendDesc": "Beceri ek bilgi istemiyorsa taslağın tamamı gönderilir."
+      },
       "followUpBehavior": {
         "title": "Takip mesajları",
         "queue": "Kuyruk",

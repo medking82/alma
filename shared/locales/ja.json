@@ -1938,6 +1938,13 @@
                 "none": "スキルなし",
                 "noneDesc": "デフォルトでスキルを無効化（純粋な会話モード）"
             },
+            "slashSkillBehavior": {
+                "title": "/$ スキルを選んだとき",
+                "insert": "下書きに挿入",
+                "insertDesc": "送信前に指示を書き足したり、別のスキルを選んだりできます。",
+                "send": "すぐに送信",
+                "sendDesc": "下書き全体を送信します。入力が必要なスキルでは入力を待ちます。"
+            },
             "agentFollowUpBehavior": {
                 "title": "エージェントの作業中に Enter",
                 "agent": "エージェントに渡す",
