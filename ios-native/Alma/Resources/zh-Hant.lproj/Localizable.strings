@@ -2487,3 +2487,24 @@
 "Your answer" = "等你回答";
 "Draft" = "草稿";
 "New Bot or Room" = "新增機器人或房間";
+
+/* Side chats: a quick question beside a chat or a coding agent's session. */
+"Side Chat" = "旁聊";
+"Side Chats" = "旁聊";
+"Side chat: %@" = "旁聊：%@";
+"New Side Chat" = "新增旁聊";
+"Earlier Side Chats" = "先前的旁聊";
+"Delete Side Chat" = "刪除旁聊";
+"Delete this side chat?" = "刪除這個旁聊？";
+"Bring Back" = "帶回";
+"Can run commands" = "允許執行指令";
+"Ask in Side Chat" = "在旁聊中提問";
+"Ask a side question…" = "在旁聊中提問…";
+"Ask a side question with this chat's context, apart from it" = "帶著目前對話的上下文另問一句，不打擾主對話";
+"Ask follow-up questions here without interrupting the main chat" = "在這裡繼續提問，不會打斷主聊天";
+"Ask about this session without interrupting %@" = "就這個工作階段提問，不會打斷 %@";
+"Ask about this session without interrupting the agent" = "就這個工作階段另問一句，不會打斷 Agent";
+"Side chats cannot start side chats." = "旁聊裡不能再開旁聊。";
+"Side chats start after the first message." = "傳出第一則訊息後才能開旁聊。";
+"The rest of this side chat couldn't be loaded." = "這個旁聊的其餘內容無法載入。";
+"Update Alma on your computer to use side chats here." = "更新電腦上的 Alma 後才能在這裡使用旁聊。";

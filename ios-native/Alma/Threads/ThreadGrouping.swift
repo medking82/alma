@@ -31,14 +31,15 @@ enum ThreadGrouping {
     /// them, as the desktop sidebar ranks them.
     static func ordered<T>(_ items: [T], order: [String], id: (T) -> String, name: (T) -> String) -> [T] {
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        return items.sorted { a, b in
-            switch (rank[id(a)], rank[id(b)]) {
-            case let (x?, y?): return x < y
-            case (.some, nil): return true
-            case (nil, .some): return false
-            case (nil, nil): return name(a).localizedCaseInsensitiveCompare(name(b)) == .orderedAscending
-            }
+        var placed: [(at: Int, item: T)] = [], rest: [(name: String, item: T)] = []
+        // Each name is read once: working it out inside the comparison made
+        // 422 projects cost 9 ms at every render of the list (postmortem 677).
+        for item in items {
+            if let at = rank[id(item)] { placed.append((at, item)) } else { rest.append((name(item), item)) }
         }
+        placed.sort { $0.at < $1.at }
+        rest.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return placed.map(\.item) + rest.map(\.item)
     }
 
     /// A project's threads: favorited ones first, then the rest, each part

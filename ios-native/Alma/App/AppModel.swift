@@ -829,6 +829,7 @@ final class AppModel {
         road = nil
         api = nil
         threadModels = [:]
+        lastSideChats = [:]
         bots.clear()
     }
 
@@ -1485,12 +1486,19 @@ final class AppModel {
     /// This launch has read the computer's settings.
     var settingsKnown: Bool { settingsFresh }
 
-    /// The order the list shows projects in: the phone's own once the
-    /// reader has arranged them, the Mac's otherwise.
     /// Root, durable workspaces: the projects a chat can be started in.
     var projectWorkspaces: [Workspace] {
         workspaces.filter { !$0.isSession && !$0.isTemporary && !$0.isWorktree && $0.parentWorkspaceId == nil }
     }
+    /// The same in the order the list shows them. Kept until a project or
+    /// the order changes: the chat list asks at every render.
+    var orderedProjects: [Workspace] {
+        projectsKept(0) { ThreadGrouping.ordered(projectWorkspaces, order: projectOrder, id: \.id, name: \.displayName) }
+    }
+    @ObservationIgnored private let projectsKept = ObservedMemo<Int, [Workspace]>()
+
+    /// The order the list shows projects in: the phone's own once the
+    /// reader has arranged them, the Mac's otherwise.
     var projectOrder: [String] {
         if let phoneProjectOrder { return phoneProjectOrder }
         if !settingsFresh, let key = macProjectOrderKey, let kept = UserDefaults.standard.stringArray(forKey: key) { return kept }
@@ -1765,6 +1773,10 @@ final class AppModel {
         return m
     }
 
+    /// The side chat last open beside each chat or agent session, by what it
+    /// is beside: asked for again, that one opens (SideChatPage.swift).
+    @ObservationIgnored var lastSideChats: [String: (id: String, side: SideChat)] = [:]
+
     /// The draft's server row landed: route its events under the real id.
     func adoptDraft(_ m: ThreadModel, as id: String) {
         threadModels[id] = m
@@ -1851,6 +1863,24 @@ final class AppModel {
         }
         upsert(t)
         return t
+    }
+
+    /// A row a side chat made with its first question.
+    func takeCreated(_ t: ChatThread) { upsert(t) }
+
+    /// Where an agent session a side chat is about runs now, on whichever
+    /// computer has it: the pane it was started in, else any other one with
+    /// that session. Nil once no pane has it open.
+    func sidePane(_ a: SideAgent) -> (computer: String?, pane: HerdrPane, backend: any Backend)? {
+        let named: String? = a.host == SideAgent.localHost ? nil : a.host
+        // A name the desktop gave another computer says nothing here: the
+        // session's id does.
+        for computer in [named, nil] + peerAgents.keys.sorted().map(Optional.some) {
+            guard let agents = agents(on: computer) else { continue }
+            let panes = agents.snapshot.panes.filter { $0.hasChat && $0.sessionID == a.session }
+            if let p = panes.first(where: { $0.id == a.pane }) ?? panes.first { return (computer, p, agents.backend) }
+        }
+        return nil
     }
 
     /// Make a folder on the computer a project (or find the project it
@@ -2107,6 +2137,7 @@ final class AppModel {
         guard let api else { return }
         if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].model = model }
         threadModels[id]?.applyModel(model)
+        guard !id.hasPrefix("draft-") else { return }
         do {
             try await api.updateThread(id, fields: ["model": .string(model), "skipUpdatedAt": .bool(true)])
         } catch {
@@ -2122,6 +2153,7 @@ final class AppModel {
         guard let api else { return }
         if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].reasoningEffort = effort }
         threadModels[id]?.applyEffort(effort)
+        guard !id.hasPrefix("draft-") else { return }
         do {
             try await api.updateThread(id, fields: ["reasoningEffort": .string(effort), "skipUpdatedAt": .bool(true)])
         } catch {
@@ -2169,6 +2201,7 @@ final class AppModel {
         guard let api else { return }
         if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].speed = speed }
         threadModels[id]?.applySpeed(speed)
+        guard !id.hasPrefix("draft-") else { return }
         do {
             try await api.updateThread(id, fields: .object(speed.fields))
         } catch {

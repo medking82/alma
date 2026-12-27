@@ -43,6 +43,8 @@ struct ChatCellEnvironment {
     /// A bot room or a bot's own chat: its rows are plain messenger bubbles
     /// (BotIMStream), not the agent chat's work log. Nil for every other chat.
     let botIM: BotIMKind?
+    /// Where a passage's Ask in Side Chat opens one; nil: not offered here.
+    let sideChatDoor: SideChatDoor?
     /// The computer's whole screen, over the chat.
     let openScreen: () -> Void
 
@@ -50,7 +52,7 @@ struct ChatCellEnvironment {
     @MainActor
     func differs(from other: Self) -> Bool {
         model !== other.model || personalChat != other.personalChat || holdSettledActivity != other.holdSettledActivity
-            || herdrComputer != other.herdrComputer || botIM != other.botIM
+            || herdrComputer != other.herdrComputer || botIM != other.botIM || sideChatDoor !== other.sideChatDoor
     }
 }
 
@@ -155,6 +157,7 @@ private struct ChatMessageCellHost: View {
         .environment(\.openOnComputer, env.openOnComputer)
         .environment(\.herdrComputer, env.herdrComputer)
         .environment(\.citeJumper, env.citeJumper)
+        .environment(\.sideChatDoor, env.sideChatDoor)
         .environment(\.holdSettledActivity, env.holdSettledActivity)
         .environment(\.longReplyRows, payload.longTail)
         .environment(\.rowSlices, box.slices)

@@ -521,7 +521,7 @@ struct ThreadsView: View {
 
     /// Projects a new chat can be started in: root, durable workspaces.
     private var projects: [Workspace] {
-        ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
+        app.orderedProjects
     }
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -1137,7 +1137,11 @@ struct ThreadsView: View {
         .onChange(of: shownLive, initial: true) { _, now in
             if let now, now != shownKept { shownKept = now }
         }
-        .onChange(of: path) { _, now in
+        .onChange(of: path) { old, now in
+            // A page laid over Alma's home lets go of its keyboard. Left with
+            // the focus, UIKit raises it again as home comes back, SwiftUI
+            // isn't told, and the composer stays behind it (PM-701).
+            if personalHomeShown, old.isEmpty, !now.isEmpty { hideKeyboard() }
             app.chatListOpen = now.first == PersonalRoute.threads
             // Written only when it changes: each write tells every
             // @AppStorage in the app, and herdr's list (with a dozen of them)
@@ -1313,7 +1317,7 @@ struct ThreadsView: View {
                 ComputerSheet(live: desktop) { self.desktop = nil }
             }
             .addMacSheet(held($addingMac, onPage: true))
-            .sheet(isPresented: held($creatingProject, onPage: true)) { newProjectSheet }
+            .apartSheet(isPresented: held($creatingProject, onPage: true)) { newProjectSheet }
         }
     }
 
@@ -1605,8 +1609,12 @@ struct ThreadsView: View {
             .onChange(of: app.revealRepliesTick) {
                 guard !needsYou.isEmpty || !newReplies.isEmpty else { return }
                 let waiting = Set((needsYou + newReplies).map(\.id))
-                guard let line = listLines.first(where: { $0.chat.map { waiting.contains($0.thread.id) } ?? false }) else { return }
-                withAnimation(Motion.snappy) { proxy.scrollTo(line.id, anchor: .center) }
+                let lines = listLines
+                guard let at = lines.firstIndex(where: { $0.chat.map { waiting.contains($0.thread.id) } ?? false }) else { return }
+                // A long way is cut: every row a slide passes is built in its
+                // first frame, here in the middle of the page sliding away
+                // (postmortem 689).
+                withAnimation(listHold.nearTop && at < 30 ? Motion.snappy : nil) { proxy.scrollTo(lines[at].id, anchor: .center) }
             }
         }
         .threadsListStyle(sidebar: inSidebar)
@@ -1914,20 +1922,20 @@ struct ThreadsView: View {
         .computerCover(item: held($desktop, onPage: false)) { desktop in
             ComputerSheet(live: desktop) { self.desktop = nil }
         }
-        .sheet(isPresented: $reordering) { ProjectOrderView() }
-        .sheet(isPresented: $managingBots) { BotsDirectorySheet() }
-        .sheet(isPresented: $orderingBots) { BotsOrderView() }
-        .sheet(isPresented: $creatingBot) { CreateBotSheet() }
+        .apartSheet(isPresented: $reordering, size: .half) { ProjectOrderView() }
+        .apartSheet(isPresented: $managingBots) { BotsDirectorySheet() }
+        .apartSheet(isPresented: $orderingBots, size: .half) { BotsOrderView() }
+        .apartSheet(isPresented: $creatingBot) { CreateBotSheet() }
         .alert(botsError ?? "", isPresented: Binding(get: { botsError != nil }, set: { if !$0 { botsError = nil } })) {
             Button("OK", role: .cancel) {}
         }
-        .sheet(item: $newRoom) { r in
+        .apartSheet(item: $newRoom) { r in
             // The new room opens, as the desktop's New room does.
             CreateRoomSheet(preselect: r.botId) { tid in app.requestedThreadId = tid }
         }
         .addMacSheet(held($addingMac, onPage: false))
-        .sheet(isPresented: held($creatingProject, onPage: false)) { newProjectSheet }
-        .sheet(item: $foldersOf) { ws in
+        .apartSheet(isPresented: held($creatingProject, onPage: false)) { newProjectSheet }
+        .apartSheet(item: $foldersOf, size: .half) { ws in
             // A project on another host: its folders are typed, as the
             // phone can only walk this computer's.
             MoreFoldersSheet(title: ws.displayName, initial: ws.folders, browsable: ws.remoteHostId == nil) { paths in
