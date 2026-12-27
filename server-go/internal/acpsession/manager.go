@@ -44,6 +44,7 @@ type Agent interface {
 // mcpServers (ConvertMCPServers) and do not decide whether a session is
 // reused.
 type SessionConfig struct {
+	Ultracode           bool // SDK startup setting: changing it requires a new session.
 	Command             string
 	Args                []string
 	Cwd                 string
@@ -287,7 +288,7 @@ func envJSON(m map[string]*string) string {
 }
 
 func (c SessionConfig) sameAgent(o SessionConfig) bool {
-	return c.Cwd == o.Cwd && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
+	return c.Ultracode == o.Ultracode && c.Cwd == o.Cwd && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
 		strings.Join(c.AdditionalDirectories, "\x00") == strings.Join(o.AdditionalDirectories, "\x00")
 }
 

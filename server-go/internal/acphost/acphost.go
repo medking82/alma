@@ -358,7 +358,8 @@ func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID strin
 // thread's other agents stopped, its update hooks wired.
 func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, source string) (*acp.Model, error) {
 	s, err := h.mgr.GetOrCreate(threadID, providerID, acpsession.SessionConfig{
-		Command: c.Command, Args: c.Args, Cwd: c.Cwd, RequestThreadID: c.RequestThreadID,
+		Ultracode: c.Ultracode,
+		Command:   c.Command, Args: c.Args, Cwd: c.Cwd, RequestThreadID: c.RequestThreadID,
 		AuthMethodID: c.AuthMethodID, APIProviderEnv: c.APIProviderEnv, LinkedProviderID: c.LinkedProviderID,
 		TargetModelID: c.TargetModelID, PassthroughModelIDs: c.PassthroughModelIDs, MCPServers: c.MCPServers,
 		SpawnCwd: c.SpawnCwd, AdditionalDirectories: c.AdditionalDirectories, CompactWindow: c.CompactWindow,

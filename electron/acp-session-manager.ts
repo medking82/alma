@@ -177,6 +177,7 @@ function sameDirs(a: string[] | undefined, b: string[] | undefined): boolean {
 }
 
 export interface ACPSessionConfig {
+    ultracode?: boolean; // Claude SDK startup setting; restart when it changes.
     command: string;
     args: string[];
     cwd: string;
@@ -1146,6 +1147,7 @@ class ACPSessionManager {
         const secretsStamp = acpSecretsStamp(secretEnv);
         const mayCreate =
             !preexisting ||
+            !!preexisting.config.ultracode !== !!config.ultracode ||
             preexisting.config.cwd !== config.cwd ||
             sameDirs(preexisting.config.additionalDirectories, config.additionalDirectories) === false ||
             (preexisting.secretsStamp ?? '') !== secretsStamp ||
@@ -1172,7 +1174,7 @@ class ACPSessionManager {
                 acpCompactDue(existingSession.contextUsed, acpCompactWindowFor(config));
             // Alma compacted the thread since the agent started.
             const compacted = (existingSession.compactionMark ?? '') !== (compactionMark ?? '');
-            if (cwdChanged || envChanged || secretsChanged || overWindow || compacted) {
+            if (!!existingSession.config.ultracode !== !!config.ultracode || cwdChanged || envChanged || secretsChanged || overWindow || compacted) {
                 if (compacted) {
                     console.log(`[ACP] Alma compacted the thread; starting a fresh session with the compacted history`);
                 }
@@ -1220,7 +1222,8 @@ class ACPSessionManager {
         const sessionMeta = claudeCodeSessionMeta(
             isClaudeCodeAcp(config.agent?.command ?? config.command, config.agent?.args ?? config.args),
             acpCompactWindowOf(config.apiProviderEnv),
-            config.apiProviderEnv?.CLAUDE_MODEL_CONFIG ?? process.env.CLAUDE_MODEL_CONFIG
+            config.apiProviderEnv?.CLAUDE_MODEL_CONFIG ?? process.env.CLAUDE_MODEL_CONFIG,
+            config.ultracode
         );
 
         const providerOptions: Parameters<typeof createACPProvider>[0] = {

@@ -1032,6 +1032,7 @@
         "ultrafast": "Ultrafast",
         "ultrafastDesc": "The fastest there is, for work that can't wait.",
         "effortDesc": {
+            "ultracode": "Extra High with Claude workflows. May use more tokens.",
             "off": "Disable extended thinking",
             "low": "Quick responses with minimal reasoning",
             "medium": "Balanced speed and reasoning depth",

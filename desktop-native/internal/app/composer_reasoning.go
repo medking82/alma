@@ -135,8 +135,8 @@ func cmpAction(c *ui.Context, p *theme.Palette, label string, disabled bool) ui.
 	return b
 }
 
-var cmpEffortLabel = map[string]string{"off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
-var cmpEffortShort = map[string]string{"off": "Off", "low": "Low", "medium": "Med", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra", "persistent": "Persist"}
+var cmpEffortLabel = map[string]string{"ultracode": "Ultracode", "off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
+var cmpEffortShort = map[string]string{"ultracode": "Ultracode", "off": "Off", "low": "Low", "medium": "Med", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra", "persistent": "Persist"}
 
 type cmpEffortFg struct{}
 
@@ -144,6 +144,9 @@ type cmpEffortFg struct{}
 // short label (and a filled zap when Fast is on), and its hover card.
 func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.CmpModel, disabled bool) {
 	effort := a.cmpEffort(key, m)
+	if a.cmpUltracode(key, m) {
+		effort = "ultracode"
+	}
 	showFast := a.cmpSupportsFast(m)
 	fastOn := showFast && a.cmpFast(key, m)
 	ultraOn := fastOn && a.cmpUltra(key, m)
@@ -193,8 +196,11 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 			opts := append([]string{"off"}, cmpAllowedEfforts(m)...)
 			ui.Scroll(c).Grow(1).Shrink(1).Children(func() {
 				ui.Column(c).Padding(6.5, 13).Gap(6.5).Children(func() {
+					if cmpSupportsUltracode(m) {
+						opts = append(opts, "ultracode")
+					}
 					for _, o := range opts {
-						a.cmpEffortRow(c.Key("eff-"+o), p, key, o, o == effort, disabled)
+						a.cmpEffortRow(c.Key("eff-"+o), p, key, o, o == effort, disabled, m)
 					}
 				})
 			})
@@ -235,7 +241,7 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 	a.cmp.effortIn = panel.Hovered()
 }
 
-func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, disabled bool) {
+func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, disabled bool, m *api.CmpModel) {
 	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
 		Label(cmpEffortLabel[o]).Disabled(disabled)
 	if row.Hovered() {
@@ -263,7 +269,11 @@ func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, 
 		})
 	})
 	if row.Clicked() && !disabled && !sel {
-		a.cmpSetEffort(key, o)
+		if o == "ultracode" {
+			a.cmpSetClaudeEffort(key, "xhigh", m.Key())
+		} else {
+			a.cmpSetEffort(key, o)
+		}
 	}
 }
 

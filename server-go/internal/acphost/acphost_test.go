@@ -50,11 +50,12 @@ func (f *fakeHooks) ops() []hookCall {
 // fakeAgent is an in-process ACP agent; commands, when set, follow session/new
 // as an available_commands_update.
 type fakeAgent struct {
-	mu       sync.Mutex
-	spawns   int
-	news     int
-	commands []any
-	conn     *acp.Connection
+	mu            sync.Mutex
+	spawns        int
+	news          int
+	sessionParams []string
+	commands      []any
+	conn          *acp.Connection
 	// efforts, when set, makes session/new advertise Claude Code's model and
 	// "effort" config options; sets records session/set_config_option.
 	efforts []string
@@ -102,6 +103,7 @@ func (a *fakeAgent) spawn(command string, args []string, cwd string, env []strin
 		case acp.MethodSessionNew:
 			a.mu.Lock()
 			a.news++
+			a.sessionParams = append(a.sessionParams, jsjson.MarshalString(params))
 			cmds := a.commands
 			a.mu.Unlock()
 			if cmds != nil {
@@ -329,6 +331,30 @@ func TestToolResultUpdatesTheStoredPart(t *testing.T) {
 	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "c1", Status: "in_progress", ThreadID: "th"})
 	if n := len(hooks.ops()); n != 2 {
 		t.Fatalf("extra writes: %d", n)
+	}
+}
+
+func TestUltracodeSessionSwitch(t *testing.T) {
+	a := &fakeAgent{efforts: []string{"default", "xhigh"}}
+	h, _ := newHost(t, a, nil)
+	for _, on := range []bool{false, true, true, false} {
+		c := cfg
+		c.Command, c.Ultracode = "acp-extension-claude", on
+		p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "claude", ModelID: "opus",
+			ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "claude-code-acp", ReasoningEffort: "xhigh"}}
+		if _, err := h.Model(context.Background(), p, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.sessionParams) != 3 {
+		t.Fatalf("expected 3 sessions, got %d", len(a.sessionParams))
+	}
+	for i, params := range a.sessionParams {
+		if strings.Contains(params, `"ultracode":true`) != (i == 1) {
+			t.Fatalf("session %d: %s", i, params)
+		}
 	}
 }
 

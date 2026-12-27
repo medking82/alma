@@ -30,6 +30,7 @@ import {
     claudeCodeAutoCompactWindow,
     claudeCodeConfiguredContextWindow,
     claudeCodeSessionMeta,
+    supportsClaudeUltracode,
     isClaudeCodeAcp,
     reportedWindowFromSessionUpdate,
     resolveAcpContextWindow,
@@ -226,6 +227,22 @@ describe('withClaudeCodeCompactWindow', () => {
 // settings.json: a window in its `env` block beat the variable
 // (Discord: xiaoyumuxi). Go: TestClaudeCodeSessionMeta.
 describe('claudeCodeSessionMeta', () => {
+    it('only offers workflow mode on Claude Code with xhigh', () => {
+        expect(supportsClaudeUltracode('claude-code-acp', ['xhigh'])).toBe(true);
+        expect(supportsClaudeUltracode('acp-extension-claude', ['high'])).toBe(false);
+        expect(supportsClaudeUltracode('codex-acp', ['xhigh'])).toBe(false);
+        expect(claudeCodeSessionMeta(false, undefined, undefined, true)).toBeUndefined();
+        expect(claudeCodeSessionMeta(true, undefined, undefined, true)).toEqual({
+            claudeCode: { options: { settings: { ultracode: true, effortLevel: 'xhigh' } } },
+        });
+        expect(claudeCodeSessionMeta(true, 200_000, '{"availableModels":["opus"]}', true)).toEqual({
+            claudeCode: { options: { settings: {
+                availableModels: ['opus'], ultracode: true, effortLevel: 'xhigh', autoCompactEnabled: true,
+                env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' },
+            } } },
+        });
+    });
+
     const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' };
     it('holds the window, with what CLAUDE_MODEL_CONFIG carries', () => {
         expect(claudeCodeSessionMeta(true, 200_000)).toEqual({ claudeCode: { options: { settings: { autoCompactEnabled: true, env } } } });

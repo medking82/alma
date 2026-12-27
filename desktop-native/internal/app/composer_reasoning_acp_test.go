@@ -89,3 +89,41 @@ func TestCmpPersistentEffort(t *testing.T) {
 		t.Fatalf("clamp persistent on max model = %q, want max", got)
 	}
 }
+
+func TestCmpUltracode(t *testing.T) {
+	t.Setenv("ALMA_DATA_DIR", t.TempDir())
+	a, ts := liveApp()
+	a.cmpInit()
+	m := &api.CmpModel{ProviderID: "cc", ProviderType: "acp", ID: "opus", Capabilities: api.CmpCaps{
+		Reasoning: true, ReasoningLevels: []string{"high", "xhigh"}, AcpEffortLevels: []string{"xhigh"}, AcpUltracode: true,
+	}}
+	ts.data.Metadata = []byte(`{"claudeUltracodeModel":"cc:opus"}`)
+	ts.data.ReasoningEffort = "xhigh"
+	if !a.cmpUltracode("t1", m) || a.cmpUltracode("", m) {
+		t.Fatal("restore only the selected chat")
+	}
+	m.ProviderID = "another"
+	if a.cmpUltracode("t1", m) {
+		t.Fatal("leaked to another provider")
+	}
+	m.ProviderID = "cc"
+	a.cmpSetEffort("t1", "xhigh")
+	if a.cmpUltracode("t1", m) {
+		t.Fatal("plain Extra High must clear Ultracode")
+	}
+	a.cmpSetClaudeEffort("t1", "xhigh", m.Key())
+	if !a.cmpUltracode("t1", m) || a.cmpEffort("t1", m) != "xhigh" {
+		t.Fatal("wrong wire effort")
+	}
+	m.Capabilities.AcpEffortLevels = []string{"high"}
+	if cmpSupportsUltracode(m) {
+		t.Fatal("offered without xhigh")
+	}
+	patch := map[string]any{"metadata": map[string]any{"other": true}}
+	cmpUltracodePatch(patch, m.Key())
+	meta := patch["metadata"].(map[string]any)
+	if meta["other"] != true || meta["claudeUltracodeModel"] != m.Key() {
+		t.Fatal(meta)
+	}
+	cmpPrefsW.wg.Wait()
+}

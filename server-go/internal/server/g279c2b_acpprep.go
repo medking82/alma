@@ -206,6 +206,12 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 	if why != "" {
 		return nil, why
 	}
+	if acp.ReasoningEffort == "xhigh" && providers.SupportsUltracode(row, caps) {
+		var selected sql.NullString
+		err := db.QueryRowContext(ctx, `SELECT json_extract(metadata, '$.claudeUltracodeModel')
+			FROM chat_threads WHERE id = ? AND json_valid(metadata)`, threadID).Scan(&selected)
+		cfg.Ultracode = err == nil && selected.String == providerID+":"+modelID
+	}
 	acp.Config = *cfg
 	return acp, ""
 }

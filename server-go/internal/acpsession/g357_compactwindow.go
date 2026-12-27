@@ -101,8 +101,8 @@ func ClaudeCodeCompactEnv(env map[string]*string, isClaudeCode bool, override in
 // modelConfig is CLAUDE_MODEL_CONFIG: the adapter reads it only when no
 // settings are given, so what it carries goes in with them. window 0 (none
 // set) and another agent have no _meta.
-func ClaudeCodeSessionMeta(isClaudeCode bool, window int, modelConfig string) *jsjson.Object {
-	if !isClaudeCode || window <= 0 {
+func ClaudeCodeSessionMeta(isClaudeCode bool, window int, modelConfig string, ultracode bool) *jsjson.Object {
+	if !isClaudeCode || (window <= 0 && !ultracode) {
 		return nil
 	}
 	settings := jsjson.NewObject()
@@ -115,7 +115,13 @@ func ClaudeCodeSessionMeta(isClaudeCode bool, window int, modelConfig string) *j
 			}
 		}
 	}
-	settings.Set("autoCompactEnabled", true)
-	settings.Set("env", jsjson.Obj("CLAUDE_CODE_AUTO_COMPACT_WINDOW", strconv.Itoa(window)))
+	if ultracode {
+		settings.Set("ultracode", true)
+		settings.Set("effortLevel", "xhigh")
+	}
+	if window > 0 {
+		settings.Set("autoCompactEnabled", true)
+		settings.Set("env", jsjson.Obj("CLAUDE_CODE_AUTO_COMPACT_WINDOW", strconv.Itoa(window)))
+	}
 	return jsjson.Obj("claudeCode", jsjson.Obj("options", jsjson.Obj("settings", settings)))
 }
