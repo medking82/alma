@@ -469,6 +469,7 @@ type settingsSearchState struct {
 func (a *App) settingsSearchKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyF) || (!c.TextFocused() && c.Shortcut(0, ui.KeySlash)) {
 		a.sw.srch.focus = true
+		a.sw.showNav() // the box is over the section list
 	}
 }
 
@@ -483,6 +484,7 @@ func (a *App) settingsJump(h settingsHit) {
 		return
 	}
 	s.tab, a.settingsTab = h.tab, h.tab
+	s.navOpen = false // a narrow window goes to the page
 	a.settingsAnchor = h.anchor
 	if h.provider != "" {
 		st := pageState[provState](s, "providers")
