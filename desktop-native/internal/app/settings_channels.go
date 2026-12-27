@@ -1091,7 +1091,8 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 					}
 					switch k.Key {
 					case ui.KeyDown:
-						pk.hi = min(pk.hi+1, len(selectable)-1)
+						// Keep the index at zero when the search has no matches.
+						pk.hi = max(min(pk.hi+1, len(selectable)-1), 0)
 					case ui.KeyUp:
 						pk.hi = max(pk.hi-1, 0)
 					case ui.KeyEnter:

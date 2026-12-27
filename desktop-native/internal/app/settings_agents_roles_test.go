@@ -154,6 +154,47 @@ func TestSettingsAgentRoles(t *testing.T) {
 	}
 }
 
+// With no match, Down and Enter neither save nor close the picker, and the
+// keys work again once the search has matches.
+func TestSettingsAgentRolesPickerNoMatch(t *testing.T) {
+	sh := newSettingsHarnessWith(t, "agents", 1400, roleProviders)
+	sh.frames(30)
+	sh.click(t, "Implementation: Choose a model")
+	sh.frames(20)
+	if !sh.tt.HasText("Small 1") {
+		t.Fatalf("the picker did not open: %q", sh.tt.Texts())
+	}
+	sh.tt.Type("zzz")
+	sh.frames(20)
+	if !sh.tt.HasText("No models found") || sh.tt.HasText("Small 1") {
+		t.Fatalf("the search still has matches: %q", sh.tt.Texts())
+	}
+	sh.tt.Key(0, ui.KeyDown)
+	sh.frames(4)
+	sh.tt.Key(0, ui.KeyEnter)
+	sh.frames(200) // past the autosave delay and the closing animation
+	if n := sh.putCount(); n != 0 {
+		t.Fatalf("Enter without a match saved %d times", n)
+	}
+	if !sh.tt.HasText("No models found") {
+		t.Fatalf("Enter without a match closed the picker: %q", sh.tt.Texts())
+	}
+	for range "zzz" {
+		sh.tt.Key(0, ui.KeyBackspace)
+	}
+	sh.frames(20)
+	if !sh.tt.HasText("Small 1") {
+		t.Fatalf("the models did not come back: %q", sh.tt.Texts())
+	}
+	// The highlight is on the first model again, so Down moves to the second.
+	sh.tt.Key(0, ui.KeyDown)
+	sh.tt.Key(0, ui.KeyEnter)
+	sh.waitPut(t, 1)
+	if r, _ := sh.lastRoles()["implement"].(map[string]any); r["model"] != "ex:large" || r["provider"] != roleDigest || len(sh.lastRoles()) != 1 {
+		t.Fatalf("picked with the keys: %v", sh.lastRoles())
+	}
+}
+
 // A role that is on and would be refused says so, with the reason.
 func TestSettingsAgentRolesRefusing(t *testing.T) {
 	role := func(model, digest string) map[string]any {
