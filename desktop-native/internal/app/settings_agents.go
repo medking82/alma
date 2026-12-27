@@ -25,11 +25,8 @@ type agState struct {
 	modelsAsked bool
 	loading     bool
 	models      []chModelOpt
-	roleModels  []chModelOpt // what a role may be given (agLoadRoleModels)
-	rolesAsked  bool
-	rolesWait   bool
+	roleList    *agRoleList
 	pick        chModelPick
-	rolePicks   map[string]*chModelPick
 	drafts      map[string]*agDraft
 	steps       g3NumDraft // Advanced → Steps per sub-agent run
 }
@@ -232,10 +229,13 @@ func (a *App) agOverview(c *ui.Context, p *theme.Palette, o agSettings) {
 	})
 }
 
+// Keep room for the text beside a control, or wrap the control below it.
+const agRowTextW = 160
+
 // agRow is a setting's title and hint, its control at the end: a row of
 // the card sgRowsCard draws, under a hairline unless it is the first.
 func agRow(c *ui.Context, p *theme.Palette, title, desc string, control func()) {
-	sRowOf(c, p, sRowSpec{title: title, desc: desc, control: control})
+	sRowOf(c, p, sRowSpec{textW: agRowTextW, title: title, desc: desc, control: control})
 }
 
 func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSettings, sel *agProfile) {
@@ -524,7 +524,8 @@ func (a *App) agLoadModels(st *agState) {
 }
 
 // agModelTrigger is the field that opens a model list, showing the pick.
-func agModelTrigger(c *ui.Context, p *theme.Palette, label, display string) ui.Element {
+// A saved id stays legible when the field is read-only, without a chevron.
+func agModelTrigger(c *ui.Context, p *theme.Palette, label, display string, readOnly bool) ui.Element {
 	trig := ui.ButtonBase(c.Key("model-trigger")).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
 		Border(sgRule, p.Input).AlignItems(ui.Center).Label(label)
 	if p.Dark {
@@ -534,6 +535,9 @@ func agModelTrigger(c *ui.Context, p *theme.Palette, label, display string) ui.E
 		}
 		trig.Background(bg)
 	}
+	if readOnly {
+		trig.M3DisabledUndimmed()
+	}
 	tfg := p.Foreground.Alpha(0.8)
 	if trig.Hovered() {
 		tfg = p.Foreground
@@ -541,7 +545,9 @@ func agModelTrigger(c *ui.Context, p *theme.Palette, label, display string) ui.E
 	tfg = fadeColor(trig, fgKey{}, tfg, hoverDuration)
 	return trig.Children(func() {
 		agText(c, display, textXs, 500, 13, tfg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
-		ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(tfg).Opacity(0.4)
+		if !readOnly {
+			ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(tfg).Opacity(0.4)
+		}
 	})
 }
 
@@ -589,7 +595,7 @@ func (a *App) agModelSelector(c *ui.Context, p *theme.Palette, st *agState, sel 
 	}
 	showEffort := picked != nil && picked.reasoning
 	ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-		trig := agModelTrigger(c, p, display, display).Grow(1).MinWidth(0).Disabled(st.loading)
+		trig := agModelTrigger(c, p, display, display, false).Grow(1).MinWidth(0).Disabled(st.loading)
 		pk := &st.pick
 		if trig.Clicked() {
 			pk.open = !pk.open

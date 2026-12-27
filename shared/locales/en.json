@@ -1750,6 +1750,8 @@
             "roles": {
                 "title": "Role models",
                 "desc": "Each enabled role uses only the model you choose. Calls may incur charges. ACP agents are not supported.",
+                "loadFailed": "Could not load the model list.",
+                "empty": "No models available. Enable a model in Providers.",
                 "choose": "Choose a model",
                 "active": "In use",
                 "blocked": "Unavailable",

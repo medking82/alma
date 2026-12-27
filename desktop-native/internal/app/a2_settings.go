@@ -265,7 +265,7 @@ func init() {
 	a2Enter["agents"] = func(a *App) {
 		if a.a2Visited("agents") {
 			st := pageState[agState](&a.sw, "agents")
-			st.modelsAsked, st.rolesAsked = false, false
+			st.modelsAsked, st.roleList = false, nil
 		}
 	}
 	// About: showRestartDialog is component state, closed on a remount.

@@ -3,7 +3,6 @@ package app
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"log"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -23,10 +22,6 @@ type agRoleModel struct {
 	model, provider string // provider: agProviderDigest when it was confirmed
 	on              bool
 }
-
-// agRoleTextW is the least width a role's text, and its model field, keep
-// beside their buttons; with less room the buttons go below.
-const agRoleTextW = 160
 
 const agAdvisorID = "independent-advisor"
 
@@ -71,40 +66,86 @@ func (a *App) agSetRole(id string, r agRoleModel) {
 	a.sw.set("agents.roleModels."+id, v)
 }
 
-// agLoadRoleModels asks for the models a role may be given: the enabled ones
-// (the server refuses any other), and none of an ACP agent's, which brings its
-// own tools and may run another model than the one picked.
+// A list belongs to one request. Re-entering Agents or changing providers
+// drops the list and its open pickers together. Neither a late response nor
+// a key sent to an old picker may confirm a model on the new list.
+type agRoleList struct {
+	client *api.Client
+	state  agRoleLoad
+	models []chModelOpt
+	picks  map[string]*chModelPick
+}
+
+type agRoleLoad int
+
+const (
+	agRolesLoading agRoleLoad = iota
+	agRolesFailed
+	agRolesReady // a successful response, possibly with no eligible models
+)
+
 func (a *App) agLoadRoleModels(st *agState) {
-	if st.rolesAsked || a.client == nil {
+	client, ctx := a.client, a.ctx
+	if st.roleList != nil && st.roleList.client == client {
 		return
 	}
-	st.rolesAsked, st.rolesWait = true, true
-	client := a.client
+	list := &agRoleList{client: client}
+	st.roleList = list
+	if client == nil {
+		list.state = agRolesFailed
+		return
+	}
 	go func() {
-		provs, err := client.CHProviders(a.ctx)
-		if err != nil {
-			log.Printf("settings: role models: %v", err)
-		}
+		provs, err := client.CHProviders(ctx)
 		var opts []chModelOpt
-		for _, pr := range provs {
-			if pr.Type == "acp" || !pr.Ready() {
-				continue
-			}
-			digest := agProviderDigest(pr)
-			for _, m := range pr.CHEnabledModels() {
-				opts = append(opts, chModelOpt{value: pr.ID + ":" + m.ID, label: agOr(m.Name, m.ID), modelID: m.ID, providerID: pr.ID, providerName: pr.Name,
-					reasoning: m.Capabilities.Reasoning, levels: m.Capabilities.ReasoningLevels, digest: digest})
-			}
+		if err == nil {
+			opts = agRoleOptions(provs)
 		}
-		a.update(func() { st.roleModels, st.rolesWait = opts, false })
+		a.update(func() {
+			if st.roleList != list || a.client != client {
+				return
+			}
+			if err != nil {
+				list.state = agRolesFailed
+				return
+			}
+			list.models, list.state = opts, agRolesReady
+		})
 	}()
+}
+
+// agRoleOptions lists only enabled models (the server refuses any other),
+// and none of an ACP agent's, which brings its own tools and may run another
+// model than the one picked.
+func agRoleOptions(provs []api.CHProvider) []chModelOpt {
+	var opts []chModelOpt
+	for _, pr := range provs {
+		if pr.Type == "acp" || !pr.Ready() {
+			continue
+		}
+		digest := agProviderDigest(pr)
+		for _, m := range pr.CHEnabledModels() {
+			opts = append(opts, chModelOpt{value: pr.ID + ":" + m.ID, label: agOr(m.Name, m.ID), modelID: m.ID, providerID: pr.ID, providerName: pr.Name,
+				reasoning: m.Capabilities.Reasoning, levels: m.Capabilities.ReasoningLevels, digest: digest})
+		}
+	}
+	return opts
+}
+
+func (list *agRoleList) find(value string) *chModelOpt {
+	for i := range list.models {
+		if list.models[i].value == value {
+			return &list.models[i]
+		}
+	}
+	return nil
 }
 
 type agRoleState int
 
 const (
-	agRoleOff     agRoleState = iota // off, or no model yet
-	agRoleLoading                    // on; the model list is on its way
+	agRoleOff       agRoleState = iota // off, or no model yet
+	agRoleUnchecked                    // on, but the model list has not been read successfully
 	agRoleActive
 	agRoleBlocked // on, and the server will refuse its tasks: see why
 	agRoleChanged // the same, until the model is confirmed again
@@ -112,7 +153,7 @@ const (
 
 // agRoleStatus is what a Task to the role's agent meets now, and why when it
 // would be refused.
-func (o agSettings) agRoleStatus(id, agent string, picked *chModelOpt, loading bool) (agRoleState, string) {
+func (o agSettings) agRoleStatus(id, agent string, picked *chModelOpt, ready bool) (agRoleState, string) {
 	T := i18n.T
 	r := o.roles[id]
 	if r.model == "" || !r.on {
@@ -126,8 +167,8 @@ func (o agSettings) agRoleStatus(id, agent string, picked *chModelOpt, loading b
 		return agRoleBlocked, T("settings.agents.roles.idTaken", "A custom agent already uses the id independent-advisor.")
 	case id != "advise" && (pr == nil || !pr.enabled):
 		return agRoleBlocked, T("settings.agents.roles.agentPaused", "Enable this agent in the crew roster first.")
-	case loading:
-		return agRoleLoading, ""
+	case !ready:
+		return agRoleUnchecked, ""
 	case picked == nil:
 		return agRoleBlocked, T("settings.agents.roles.missing", "This model is unavailable. Choose another model or turn off this role.")
 	case picked.digest != r.provider:
@@ -144,6 +185,23 @@ func (a *App) agRoles(c *ui.Context, p *theme.Palette, st *agState, o agSettings
 	a2Mark(c, p, "settings-agents-roles", sgRowsCard(c, p, func() {
 		sH3(c, p, T("settings.agents.roles.title", "Role models"), 0)
 		sDesc(c, p, T("settings.agents.roles.desc", "Each enabled role uses only the model you choose. Calls may incur charges. ACP agents are not supported."), 0)
+		switch list := st.roleList; list.state {
+		case agRolesLoading:
+			sLabel(c, p, T("settings.providersUi.loadingModels", "Loading models..."))
+		case agRolesFailed:
+			ui.Row(c.Key("load-error")).Wrap().Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+				sLabel(c, p, T("settings.agents.roles.loadFailed", "Could not load the model list.")).
+					TextColor(p.Destructive).Shrink(1).MinWidth(0)
+				if sButton(c.Key("retry"), p, btnOutlineSm, T("common.retry", "Retry"), a.client == nil).Shrink(0).Clicked() {
+					st.roleList = nil
+					a.agLoadRoleModels(st)
+				}
+			})
+		case agRolesReady:
+			if len(list.models) == 0 {
+				sLabel(c, p, T("settings.agents.roles.empty", "No models available. Enable a model in Providers."))
+			}
+		}
 	}, func() {
 		for _, d := range agRoleDefs {
 			a.agRoleRow(c.Key(d.id), p, st, o, d.id, d.agent,
@@ -154,15 +212,11 @@ func (a *App) agRoles(c *ui.Context, p *theme.Palette, st *agState, o agSettings
 
 func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettings, id, agent, title, desc string) {
 	T := i18n.T
-	models := st.roleModels
+	list := st.roleList
+	ready := list.state == agRolesReady
 	r := o.roles[id]
-	var picked *chModelOpt
-	for i := range models {
-		if r.model != "" && models[i].value == r.model {
-			picked = &models[i]
-		}
-	}
-	state, why := o.agRoleStatus(id, agent, picked, st.rolesWait)
+	picked := list.find(r.model)
+	state, why := o.agRoleStatus(id, agent, picked, ready)
 	display := T("settings.agents.roles.choose", "Choose a model")
 	if picked != nil {
 		display = picked.label + " · " + picked.providerName
@@ -170,35 +224,36 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 		display = r.model
 	}
 	choose := func(v string) {
-		next := agRoleModel{model: v, on: r.on}
-		for _, m := range models {
-			if m.value == v {
-				next.provider = m.digest
-			}
+		if !ready || st.roleList != list || a.client != list.client || a.sw.pages["agents"] != st {
+			return
 		}
-		a.agSetRole(id, next)
+		if m := list.find(v); m != nil {
+			a.agSetRole(id, agRoleModel{model: v, provider: m.digest, on: r.on})
+		}
 	}
-	spec := sRowSpec{textW: agRoleTextW, title: title, desc: desc, alert: why, control: func() {
-		box := ui.Box(c)
-		if r.model == "" {
-			box.Opacity(0.5)
-		}
-		box.Children(func() {
-			if sSwitch(c, p, title, r.on) && r.model != "" {
+	spec := sRowSpec{textW: agRowTextW, title: title, desc: desc, alert: why, control: func() {
+		canToggle := ready && (r.on || picked != nil)
+		ui.Box(c).Disabled(!canToggle).Children(func() {
+			if sSwitch(c, p, title, r.on) && canToggle {
 				r.on = !r.on
 				a.agSetRole(id, r)
 			}
 		})
 	}, below: func() {
 		ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-			trig := agModelTrigger(c, p, title+": "+display, display).Grow(1).Shrink(1).Basis(agRoleTextW).MinWidth(0).MaxWidth(320).Disabled(st.rolesWait && len(models) == 0)
-			if st.rolePicks == nil {
-				st.rolePicks = map[string]*chModelPick{}
+			canPick := ready && len(list.models) > 0
+			trig := agModelTrigger(c, p, title+": "+display, display, !canPick && r.model != "").
+				Grow(1).Shrink(1).Basis(agRowTextW).MinWidth(0).MaxWidth(320).Disabled(!canPick)
+			if !canPick {
+				return
 			}
-			pk := st.rolePicks[id]
+			if list.picks == nil {
+				list.picks = map[string]*chModelPick{}
+			}
+			pk := list.picks[id]
 			if pk == nil {
 				pk = &chModelPick{}
-				st.rolePicks[id] = pk
+				list.picks[id] = pk
 			}
 			if trig.Clicked() {
 				pk.open = !pk.open
@@ -207,13 +262,13 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 				}
 			}
 			a.modelTip(c, p, trig, "agent-role-"+id, picked, pk.open) // model_tip.go
-			a.chModelPopover(c, p, pk, trig, models, r.model, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"), choose)
+			a.chModelPopover(c, p, pk, trig, list.models, r.model, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"), choose)
 			if state == agRoleChanged && sButton(c.Key("confirm"), p, btnOutlineSm, T("settings.agents.roles.confirm", "Confirm model"), false).Shrink(0).Clicked() {
 				choose(r.model)
 			}
 		})
 	}}
-	if r.model != "" {
+	if ready && r.model != "" {
 		spec.reset = func() { a.agSetRole(id, agRoleModel{}) }
 	}
 	switch state {
