@@ -227,17 +227,17 @@ describe('withClaudeCodeCompactWindow', () => {
 // settings.json: a window in its `env` block beat the variable
 // (Discord: xiaoyumuxi). Go: TestClaudeCodeSessionMeta.
 describe('claudeCodeSessionMeta', () => {
-    it('only offers workflow mode on Claude Code with xhigh', () => {
+    it('only offers workflow mode on Claude Code with effort options', () => {
         expect(supportsClaudeUltracode('claude-code-acp', ['xhigh'])).toBe(true);
-        expect(supportsClaudeUltracode('acp-extension-claude', ['high'])).toBe(false);
+        expect(supportsClaudeUltracode('acp-extension-claude', ['high'])).toBe(true);
         expect(supportsClaudeUltracode('codex-acp', ['xhigh'])).toBe(false);
         expect(claudeCodeSessionMeta(false, undefined, undefined, true)).toBeUndefined();
         expect(claudeCodeSessionMeta(true, undefined, undefined, true)).toEqual({
-            claudeCode: { options: { settings: { ultracode: true, effortLevel: 'xhigh' } } },
+            claudeCode: { options: { settings: { ultracode: true } } },
         });
         expect(claudeCodeSessionMeta(true, 200_000, '{"availableModels":["opus"]}', true)).toEqual({
             claudeCode: { options: { settings: {
-                availableModels: ['opus'], ultracode: true, effortLevel: 'xhigh', autoCompactEnabled: true,
+                availableModels: ['opus'], ultracode: true, autoCompactEnabled: true,
                 env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' },
             } } },
         });

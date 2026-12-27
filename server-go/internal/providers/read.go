@@ -18,12 +18,7 @@ func SupportsUltracode(row, caps *jsonx.Object) bool {
 		return false
 	}
 	levels, _ := caps.Val("acpEffortLevels").([]any)
-	for _, level := range levels {
-		if level == "xhigh" {
-			return true
-		}
-	}
-	return false
+	return len(levels) > 0
 }
 
 // caps runs capability ops; every result must be an object.

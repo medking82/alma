@@ -30988,7 +30988,7 @@ ${memoryList}`;
             ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === modelId)?.capabilities?.acpEffortLevels?.length
                 ? effectiveReasoningEffort
                 : undefined;
-        const ultracode = acpReasoningEffort === 'xhigh' && provider?.type === 'acp' &&
+        const ultracode = provider?.type === 'acp' &&
             supportsClaudeUltracode(provider.acpCommand,
                 ((provider.availableModels || []) as StoredProviderModel[]).find(m => m?.id === modelId)?.capabilities?.acpEffortLevels) &&
             (databaseService.getThreadById(threadId)?.metadata as { claudeUltracodeModel?: unknown } | undefined)?.claudeUltracodeModel === provider.id + ':' + modelId;

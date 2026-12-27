@@ -117,7 +117,6 @@ func ClaudeCodeSessionMeta(isClaudeCode bool, window int, modelConfig string, ul
 	}
 	if ultracode {
 		settings.Set("ultracode", true)
-		settings.Set("effortLevel", "xhigh")
 	}
 	if window > 0 {
 		settings.Set("autoCompactEnabled", true)

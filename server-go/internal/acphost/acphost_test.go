@@ -335,19 +335,22 @@ func TestToolResultUpdatesTheStoredPart(t *testing.T) {
 }
 
 func TestUltracodeSessionSwitch(t *testing.T) {
-	a := &fakeAgent{efforts: []string{"default", "xhigh"}}
+	a := &fakeAgent{efforts: []string{"default", "medium", "high"}}
 	h, _ := newHost(t, a, nil)
-	for _, on := range []bool{false, true, true, false} {
+	for i, on := range []bool{false, true, true, false} {
 		c := cfg
 		c.Command, c.Ultracode = "acp-extension-claude", on
 		p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "claude", ModelID: "opus",
-			ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "claude-code-acp", ReasoningEffort: "xhigh"}}
+			ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "claude-code-acp", ReasoningEffort: []string{"medium", "medium", "high", "high"}[i]}}
 		if _, err := h.Model(context.Background(), p, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if got := strings.Join(a.sets, ","); !strings.Contains(got, "effort=medium,model=opus,effort=high") {
+		t.Fatalf("effort did not change on the reused session: %s", got)
+	}
 	if len(a.sessionParams) != 3 {
 		t.Fatalf("expected 3 sessions, got %d", len(a.sessionParams))
 	}

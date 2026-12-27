@@ -2,15 +2,14 @@ package app
 
 import (
 	"encoding/json"
-	"slices"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// Ultracode is a Claude session setting paired with xhigh, not an ACP effort value.
+// Ultracode is a Claude session setting independent of effort, not an ACP effort value.
 func cmpSupportsUltracode(m *api.CmpModel) bool {
 	return m != nil && m.ProviderType == "acp" && m.Capabilities.AcpUltracode &&
-		slices.Contains(m.Capabilities.AcpEffortLevels, "xhigh") && slices.Contains(cmpAllowedEfforts(m), "xhigh")
+		len(m.Capabilities.AcpEffortLevels) > 0
 }
 
 func (a *App) cmpUltracodeModel(key string) string {
@@ -27,7 +26,7 @@ func (a *App) cmpUltracodeModel(key string) string {
 }
 
 func (a *App) cmpUltracode(key string, m *api.CmpModel) bool {
-	return cmpSupportsUltracode(m) && a.cmpUltracodeModel(key) == m.Key() && a.cmpEffort(key, m) == "xhigh"
+	return cmpSupportsUltracode(m) && a.cmpUltracodeModel(key) == m.Key()
 }
 
 func cmpUltracodePatch(patch map[string]any, model string) {

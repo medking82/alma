@@ -777,21 +777,17 @@ func (a *App) cmpEffort(key string, m *api.CmpModel) string {
 }
 
 func (a *App) cmpSetEffort(key, e string) {
-	a.cmpSetClaudeEffort(key, e, "")
+	a.cmp.effort[key] = e
+	a.cmp.lastEffort = e
+	a.cmpWritePrefs()
+	a.cmpPublishEffort()
+	a.cmpPatchThread(key, map[string]any{"reasoningEffort": e})
 }
 
-func (a *App) cmpSetClaudeEffort(key, e, model string) {
-	patch := map[string]any{"reasoningEffort": e}
-	if model != "" || a.cmpUltracodeModel(key) != "" {
-		a.cmp.ultracode[key] = model
-		cmpUltracodePatch(patch, model)
-	}
-	a.cmp.effort[key] = e
-	if model == "" {
-		a.cmp.lastEffort = e
-		a.cmpWritePrefs()
-		a.cmpPublishEffort()
-	}
+func (a *App) cmpSetUltracode(key, model string) {
+	a.cmp.ultracode[key] = model
+	patch := map[string]any{}
+	cmpUltracodePatch(patch, model)
 	a.cmpPatchThread(key, patch)
 }
 

@@ -103,7 +103,7 @@ func TestUltracodeSession(t *testing.T) {
 	}
 	meta := ClaudeCodeSessionMeta(true, 0, `{"availableModels":["opus"]}`, true)
 	b, err := json.Marshal(meta)
-	if err != nil || string(b) != `{"claudeCode":{"options":{"settings":{"availableModels":["opus"],"ultracode":true,"effortLevel":"xhigh"}}}}` {
+	if err != nil || string(b) != `{"claudeCode":{"options":{"settings":{"availableModels":["opus"],"ultracode":true}}}}` {
 		t.Fatalf("unexpected session metadata %s (%v)", b, err)
 	}
 }

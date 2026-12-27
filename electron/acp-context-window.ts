@@ -180,7 +180,7 @@ export function withClaudeCodeCompactWindow<T extends Record<string, string | un
 }
 
 export function supportsClaudeUltracode(command?: string | null, levels?: readonly string[]): boolean {
-    return (command === 'claude-code-acp' || command === 'acp-extension-claude') && !!levels?.includes('xhigh');
+    return (command === 'claude-code-acp' || command === 'acp-extension-claude') && !!levels?.length;
 }
 
 /**
@@ -208,7 +208,7 @@ export function claudeCodeSessionMeta(isClaudeCode: boolean, window: number | un
     }
     const settings = {
         ...model,
-        ...(ultracode ? { ultracode: true, effortLevel: 'xhigh' } : {}),
+        ...(ultracode ? { ultracode: true } : {}),
         ...(window !== undefined ? { autoCompactEnabled: true, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) } } : {}),
     };
     return { claudeCode: { options: { settings } } };

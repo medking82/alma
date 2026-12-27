@@ -107,17 +107,20 @@ func TestCmpUltracode(t *testing.T) {
 		t.Fatal("leaked to another provider")
 	}
 	m.ProviderID = "cc"
-	a.cmpSetEffort("t1", "xhigh")
-	if a.cmpUltracode("t1", m) {
-		t.Fatal("plain Extra High must clear Ultracode")
+	for _, level := range []string{"high", "xhigh", "high"} {
+		a.cmpSetEffort("t1", level)
+		if !a.cmpUltracode("t1", m) || a.cmpEffort("t1", m) != level {
+			t.Fatal(level)
+		}
 	}
-	a.cmpSetClaudeEffort("t1", "xhigh", m.Key())
-	if !a.cmpUltracode("t1", m) || a.cmpEffort("t1", m) != "xhigh" {
-		t.Fatal("wrong wire effort")
+	a.cmpSetUltracode("t1", "")
+	if a.cmpUltracode("t1", m) || a.cmpEffort("t1", m) != "high" {
+		t.Fatal("disable changed effort")
 	}
 	m.Capabilities.AcpEffortLevels = []string{"high"}
-	if cmpSupportsUltracode(m) {
-		t.Fatal("offered without xhigh")
+	a.cmpSetUltracode("t1", m.Key())
+	if !a.cmpUltracode("t1", m) || a.cmpEffort("t1", m) != "high" {
+		t.Fatal("enable changed effort")
 	}
 	patch := map[string]any{"metadata": map[string]any{"other": true}}
 	cmpUltracodePatch(patch, m.Key())

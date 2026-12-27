@@ -125,11 +125,11 @@ func TestG279c2bIdleACP(t *testing.T) {
 		t.Fatal("m2 without options")
 	}
 
-	// The model and xhigh alone never enable workflows.
-	if _, err := db.Exec(`UPDATE providers SET acp_command='claude-code-acp', available_models='[{"id":"opus","capabilities":{"acpEffortLevels":["xhigh"]}}]' WHERE id='a'`); err != nil {
+	// The model and medium alone never enable workflows.
+	if _, err := db.Exec(`UPDATE providers SET acp_command='claude-code-acp', available_models='[{"id":"opus","capabilities":{"acpEffortLevels":["medium"]}}]' WHERE id='a'`); err != nil {
 		t.Fatal(err)
 	}
-	q.ProvOpts = g279c2Obj(t, `{"threadId":"t1","providerId":"a","modelId":"opus","provider":{"type":"acp"},"modelSupportsReasoning":true,"reasoning":{"requested":"xhigh"}}`)
+	q.ProvOpts = g279c2Obj(t, `{"threadId":"t1","providerId":"a","modelId":"opus","provider":{"type":"acp"},"modelSupportsReasoning":true,"reasoning":{"requested":"medium"}}`)
 	for _, selected := range []string{"", "a:opus", "b:opus", "a:other"} {
 		if _, err := db.Exec(`UPDATE chat_threads SET metadata=json_object('claudeUltracodeModel', ?) WHERE id='t1'`, selected); err != nil {
 			t.Fatal(err)
