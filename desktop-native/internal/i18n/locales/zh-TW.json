@@ -1717,6 +1717,39 @@
             "useInheritedModel": "繼承父對話模型",
             "modelDefaultsGroup": "預設項",
             "unavailableModelGroup": "不可用",
+            "roles": {
+                "title": "用途模型",
+                "desc": "為一類工作單獨指定模型。開關開啟後，對應的 agent 只用你選定的模型；用不了就拒絕任務，不會換成別的模型。",
+                "choose": "選擇模型",
+                "active": "使用中",
+                "blocked": "拒絕任務",
+                "confirm": "確認模型",
+                "agentsOff": "Agents 已關閉，這類任務會被拒絕。",
+                "idTaken": "你有一個自訂 agent 佔用了 independent-advisor 這個 id。改名或刪除它後才能使用顧問。",
+                "agentPaused": "對應的 agent 在成員列表裡已暫停，這類任務會被拒絕。",
+                "missing": "現在找不到這個模型，這類任務會被拒絕。請換一個模型，或關閉此項。",
+                "changed": "這個供應商的位址或類型變了。重新確認模型之前，這類任務會被拒絕。",
+                "advise": {
+                    "title": "獨立顧問",
+                    "desc": "不帶任何工具的第二意見，只看得到問題和隨附的上下文。"
+                },
+                "research": {
+                    "title": "檢索",
+                    "desc": "查找事實、比較方案。由「研究員」執行。"
+                },
+                "implement": {
+                    "title": "實作",
+                    "desc": "編寫和修改程式碼。由「開發工程師」執行。"
+                },
+                "analyze": {
+                    "title": "分析",
+                    "desc": "拆解工作並制定計畫。由「規劃師」執行。"
+                },
+                "review": {
+                    "title": "複核",
+                    "desc": "檢查已完成的工作。由「評估員」執行。"
+                }
+            },
             "summary": "使命摘要",
             "summaryDesc": "用一句精準的話說明這個 agent 負責什麼。",
             "focusAreas": "關注領域",

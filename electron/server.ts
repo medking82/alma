@@ -38271,6 +38271,7 @@ ${memoryList}`;
             } = await import('./tools/taskManager');
             const { registerTaskCrewContext } = await import('./tools/agentCrewService');
             const { executeAgent, isAgentRunning, trackRunningAgent } = await import('./tools/agentExecutor');
+            const { checkRoleResume } = await import('./tools/roleModels');
             updateTaskResultFn = updateTaskResult;
             getTaskFn = getTask;
             isTaskStatusActiveFn = isTaskStatusActive;
@@ -38385,15 +38386,22 @@ ${memoryList}`;
             // Resolve and validate the AI model BEFORE creating the resumed task
             // or mutating the parent tool part so config/auth errors never strand
             // a zombie 'resumed' task or corrupt the parent message.
+            try {
+                await checkRoleResume(originalTask, { threadId: resumeThreadId });
+            } catch (err) {
+                return { ok: false, status: 409, error: err instanceof Error ? err.message : String(err) };
+            }
             const enabledModels = await this.listEnabledModelStrings();
             const automatedFallbackModel = await this.resolveAutomatedTurnModel(resumeThreadId, 'SubagentResume', thread.model);
-            const candidates = resolveResumeModelCandidates({
+            const allCandidates = resolveResumeModelCandidates({
                 originalTaskModel: originalTask.model,
                 threadModel: thread.model,
                 fallbackModel: automatedFallbackModel,
                 resolveUnprefixed: id => this.resolveUnprefixedModel(id),
                 enabledModels,
             });
+            // A role task runs on its role's model or not at all (roleModels.ts).
+            const candidates = originalTask.agentRole ? allCandidates.filter(c => c.fromOriginalTask) : allCandidates;
 
             let aiModel: LanguageModel | null = null;
             let resolvedCandidate: (typeof candidates)[number] | null = null;
@@ -38475,6 +38483,7 @@ ${memoryList}`;
                     reasoningEffort: originalTask.reasoningEffort,
                     reasoningEffortFromCaller: originalTask.reasoningEffortFromCaller,
                     maxSteps: originalTask.maxSteps,
+                    agentRole: originalTask.agentRole,
                     parentThreadId: resumeThreadId,
                     parentMessageId: resumeParentMessageId,
                     parentToolCallId: resumeParentToolCallId,

@@ -324,6 +324,7 @@ type CHProvider struct {
 	Enabled         bool              `json:"enabled"`
 	APIKey          string            `json:"apiKey"`
 	BaseURL         string            `json:"baseURL"`
+	APIFormat       string            `json:"apiFormat"`
 	IsAuthenticated bool              `json:"isAuthenticated"`
 	AvailableModels []json.RawMessage `json:"availableModels"`
 }

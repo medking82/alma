@@ -24,6 +24,7 @@ type agState struct {
 	loading     bool
 	models      []chModelOpt
 	pick        chModelPick
+	rolePicks   map[string]*chModelPick
 	drafts      map[string]*agDraft
 	steps       g3NumDraft // Advanced → Steps per sub-agent run
 }
@@ -88,6 +89,7 @@ func (a *App) settingsAgents(c *ui.Context, p *theme.Palette) {
 	}
 	sgStack(c, func() {
 		a.agOverview(c.Key("overview"), p, o)
+		a.agRoles(c.Key("roles"), p, st, o)
 		a.agRoster(c.Key("roster"), p, st, o, sel)
 		if sel != nil {
 			a.agDetail(c.Key("detail"), p, st, o, *sel)
@@ -480,6 +482,28 @@ func (a *App) agLoadModels(st *agState) {
 	a.chFetchAgentModels(func(opts []chModelOpt) { st.models, st.loading = opts, false })
 }
 
+// agModelTrigger is the field that opens a model list, showing the pick.
+func agModelTrigger(c *ui.Context, p *theme.Palette, label, display string) ui.Element {
+	trig := ui.ButtonBase(c.Key("model-trigger")).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
+		Border(sgRule, p.Input).AlignItems(ui.Center).Label(label)
+	if p.Dark {
+		bg := p.Input.Alpha(0.3)
+		if trig.Hovered() {
+			bg = p.Input.Alpha(0.5)
+		}
+		trig.Background(bg)
+	}
+	tfg := p.Foreground.Alpha(0.8)
+	if trig.Hovered() {
+		tfg = p.Foreground
+	}
+	tfg = fadeColor(trig, fgKey{}, tfg, hoverDuration)
+	return trig.Children(func() {
+		agText(c, display, textXs, 500, 13, tfg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
+		ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(tfg).Opacity(0.4)
+	})
+}
+
 // agModelSelector is AgentModelSelector: the composer's model combobox
 // dressed as a field (with an "Inherit" option grouped under Defaults),
 // then a reasoning-effort select for a pinned model that can think.
@@ -524,24 +548,7 @@ func (a *App) agModelSelector(c *ui.Context, p *theme.Palette, st *agState, sel 
 	}
 	showEffort := picked != nil && picked.reasoning
 	ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-		trig := ui.ButtonBase(c.Key("model-trigger")).Grow(1).MinWidth(0).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
-			Border(sgRule, p.Input).AlignItems(ui.Center).Label(display).Disabled(st.loading)
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if trig.Hovered() {
-				bg = p.Input.Alpha(0.5)
-			}
-			trig.Background(bg)
-		}
-		tfg := p.Foreground.Alpha(0.8)
-		if trig.Hovered() {
-			tfg = p.Foreground
-		}
-		tfg = fadeColor(trig, fgKey{}, tfg, hoverDuration)
-		trig.Children(func() {
-			agText(c, display, textXs, 500, 13, tfg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
-			ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(tfg).Opacity(0.4)
-		})
+		trig := agModelTrigger(c, p, display, display).Grow(1).MinWidth(0).Disabled(st.loading)
 		pk := &st.pick
 		if trig.Clicked() {
 			pk.open = !pk.open

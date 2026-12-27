@@ -1747,6 +1747,39 @@
             "useInheritedModel": "Inherit parent conversation model",
             "modelDefaultsGroup": "Defaults",
             "unavailableModelGroup": "Unavailable",
+            "roles": {
+                "title": "Role models",
+                "desc": "Give a kind of work its own model. While a switch is on, that agent runs on the model you picked or not at all: Alma never swaps in another one.",
+                "choose": "Choose a model",
+                "active": "In use",
+                "blocked": "Refusing tasks",
+                "confirm": "Confirm model",
+                "agentsOff": "Agents are switched off, so its tasks are refused.",
+                "idTaken": "One of your own agents uses the id independent-advisor. Rename or delete it to use the advisor.",
+                "agentPaused": "Its agent is paused in the crew roster, so its tasks are refused.",
+                "missing": "This model can't be found right now, so its tasks are refused. Pick another model or switch this off.",
+                "changed": "This provider's address or type has changed. Its tasks are refused until you confirm the model again.",
+                "advise": {
+                    "title": "Independent advisor",
+                    "desc": "A second opinion with no tools. It sees only the question and the context sent with it."
+                },
+                "research": {
+                    "title": "Research",
+                    "desc": "Finding facts and comparing options. Used by Researcher."
+                },
+                "implement": {
+                    "title": "Implementation",
+                    "desc": "Writing and changing code. Used by Developer."
+                },
+                "analyze": {
+                    "title": "Analysis",
+                    "desc": "Breaking work down and planning it. Used by Planner."
+                },
+                "review": {
+                    "title": "Review",
+                    "desc": "Checking finished work. Used by Evaluator."
+                }
+            },
             "summary": "Mission summary",
             "summaryDesc": "One sharp sentence describing what this agent owns.",
             "focusAreas": "Focus areas",

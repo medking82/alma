@@ -8,22 +8,32 @@ const local = vi.hoisted(() => ({
     profile: null as null | { id: string; name: string; executionMode: string; model?: string; reasoningEffort?: string },
     boundary: null as string | null,
     model: null as object | null,
+    roleModels: undefined as undefined | Record<string, { model: string; enabled: boolean; provider: string }>,
+    provider: null as null | Record<string, unknown>,
+    modelBoundary: null as string | null,
 }));
 
 vi.mock('./managedAgents', () => ({
     subagentsEnabled: () => local.subagents,
     resolveManagedAgentProfile: () => local.profile,
+    getManagedAgentsSettings: () => ({ ...createDefaultManagedAgentsSettings(), subagents: local.subagents, roleModels: local.roleModels }),
 }));
-vi.mock('../projectCard', () => ({ checkAgentAgainstBoundary: () => local.boundary }));
+vi.mock('../projectCard', () => ({
+    checkAgentAgainstBoundary: () => local.boundary,
+    checkModelAgainstBoundary: () => local.modelBoundary,
+}));
+vi.mock('../plugins/providerRegistry', () => ({ providerRegistry: { isPluginProvider: () => false } }));
 vi.mock('../database-sqlite', () => ({
     databaseService: {
         getProviderByIdFromDatabaseOnly: (id: string) =>
-            id === 'agy' ? { type: 'acp', enabled: true } : id === 'agyoff' ? { type: 'acp', enabled: false } : null,
+            id === 'role' ? local.provider : id === 'agy' ? { type: 'acp', enabled: true } : id === 'agyoff' ? { type: 'acp', enabled: false } : null,
         getSettings: () => null,
     },
 }));
 vi.mock('../ai-model', () => ({ getAIModelByProviderId: async () => local.model }));
 
+import { createDefaultManagedAgentsSettings } from '../../shared/lib/managedAgents';
+import { checkRoleResume, checkRoleTask, roleProviderDigest } from './roleModels';
 import { resolveTaskInputs, useGoTaskResolve } from './taskResolve';
 
 function answer(body: unknown, status = 200) {
@@ -37,7 +47,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     useGoTaskResolve('', '');
-    Object.assign(local, { subagents: true, profile: null, boundary: null, model: null });
+    Object.assign(local, { subagents: true, profile: null, boundary: null, model: null, roleModels: undefined, provider: null, modelBoundary: null });
 });
 
 describe('resolveTaskInputs', () => {
@@ -148,5 +158,96 @@ describe('resolveTaskInputs', () => {
             else process.env.CLAUDE_CONFIG_DIR = prevCfg;
             fs.rmSync(home, { recursive: true, force: true });
         }
+    });
+});
+
+describe('role models', () => {
+    const provider = {
+        name: 'Role',
+        type: 'custom',
+        baseURL: 'https://example.test/v1',
+        apiFormat: 'openai-chat',
+        enabled: true,
+        models: ['m'],
+        availableModels: [],
+    };
+    const bind = (role: string, over = {}) => {
+        local.provider = provider;
+        local.model = {};
+        local.roleModels = { [role]: { model: 'role:m', enabled: true, provider: roleProviderDigest(provider), ...over } };
+    };
+    const developer = { id: 'developer', name: 'Developer', executionMode: 'coder' };
+
+    // The same vector is in desktop-native/internal/app/settings_agents_roles_test.go.
+    it('digests a provider as the desktop app does', () => {
+        expect(roleProviderDigest({ type: 'custom', baseURL: ' https://example.test/v1// ', apiFormat: 'openai-chat' })).toBe(
+            '11ec6b83789dd0b40d860f652f3c22449de50b6d1a4045d4d34c60d7019df4e3'
+        );
+        expect(roleProviderDigest(provider)).toBe(roleProviderDigest({ ...provider, baseURL: 'https://example.test/v1/' }));
+    });
+
+    it("runs the role's model without asking Go, whatever the call asked for", async () => {
+        const go = answer({ error: 'Go was asked' });
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        local.profile = developer;
+        bind('implement');
+        await expect(resolveTaskInputs({ agent_id: 'developer', model: 'agy:other' })).resolves.toMatchObject({
+            role: 'implement',
+            subagentType: 'coder',
+            model: 'role:m',
+            fromCaller: false,
+        });
+        bind('advise');
+        await expect(resolveTaskInputs({ agent_id: 'independent-advisor' })).resolves.toMatchObject({
+            role: 'advise',
+            subagentType: 'advisor',
+            model: 'role:m',
+        });
+        expect(go).not.toHaveBeenCalled();
+    });
+
+    it('refuses what it cannot run as confirmed', async () => {
+        local.profile = developer;
+        const run = () => resolveTaskInputs({ agent_id: 'developer' });
+        bind('implement', { model: 'role:gone' });
+        await expect(run()).rejects.toThrow('no longer listed');
+        bind('implement', { provider: '' });
+        await expect(run()).rejects.toThrow('confirmed again');
+        bind('implement');
+        local.provider = { ...provider, baseURL: 'https://elsewhere.test/v1' };
+        await expect(run()).rejects.toThrow('confirmed again');
+        local.provider = { ...provider, enabled: false };
+        await expect(run()).rejects.toThrow('is disabled');
+        local.provider = null;
+        await expect(run()).rejects.toThrow('no longer exists');
+        bind('implement', { model: 'agy:gemini-helium' });
+        await expect(run()).rejects.toThrow('ACP agent');
+        bind('implement');
+        local.model = null;
+        await expect(run()).rejects.toThrow('signed out');
+        bind('implement');
+        local.modelBoundary = 'Project says no.';
+        await expect(run()).rejects.toThrow('Project says no.');
+        local.modelBoundary = null;
+        local.boundary = 'outside the project boundary';
+        await expect(run()).rejects.toThrow('outside the project boundary');
+        local.boundary = null;
+        local.subagents = false;
+        await expect(run()).rejects.toThrow();
+    });
+
+    it('checks a task again before it runs or resumes', async () => {
+        const task = { agentRole: 'implement' as const, agentProfileId: 'developer', model: 'role:m', subagentType: 'coder' as const };
+        bind('implement');
+        await expect(checkRoleTask(task)).resolves.toBeUndefined();
+        await expect(checkRoleResume(task)).resolves.toBeUndefined();
+        await expect(checkRoleTask({ ...task, model: 'role:old' })).rejects.toThrow('changed since');
+        await expect(checkRoleTask({ ...task, subagentType: 'advisor' })).rejects.toThrow('does not match');
+        await expect(checkRoleResume({ ...task, agentRole: undefined })).rejects.toThrow('not started under this role');
+        await expect(checkRoleResume(task, { agentId: 'designer' })).rejects.toThrow('not started under this role');
+        bind('implement', { enabled: false });
+        await expect(checkRoleTask(task)).rejects.toThrow('switched off');
+        await expect(checkRoleTask({ ...task, agentRole: undefined, subagentType: 'advisor' })).rejects.toThrow('only runs through its role');
+        await expect(checkRoleTask({ ...task, agentRole: undefined })).resolves.toBeUndefined();
     });
 });

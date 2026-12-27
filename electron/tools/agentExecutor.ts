@@ -78,6 +78,7 @@ async function resolveLocalAgentCwd(workspacePath: string | undefined): Promise<
     return cwd;
 }
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings, resolveSubagentMaxSteps } from './managedAgents';
+import { checkRoleTask } from './roleModels';
 import { buildFileSubagentSystemPrompt, findFileSubagent } from './fileSubagents';
 import { parseModelString } from '../model-utils';
 import { explicitACPModel } from './explicit-acp-model';
@@ -403,7 +404,8 @@ export function getConfiguredCodingAgentName(): string {
     return pickCoderStrategy(getConfiguredCoderAgentSelection(), coderStrategyEnv()).displayName;
 }
 
-// Tool sets for different subagent types
+// Tool sets for different subagent types. The advisor (the advise role, roleModels.ts)
+// has none, so it can neither read, run nor delegate.
 export const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
     'general-purpose': ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
     'statusline-setup': ['Read', 'Edit'],
@@ -412,6 +414,7 @@ export const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools
     'alma-guide': ['Glob', 'Grep', 'Read', 'Skill', 'WebSearch', 'WebFetch'],
     'alma-operator': ['Bash', 'Read'],
     coder: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
+    advisor: [],
 };
 
 // System prompts for different subagent types
@@ -563,6 +566,10 @@ The spec file contains:
 2. **Then:** Use curl commands via Bash to interact with the API
 3. **Always:** Use \`| jq\` to format JSON responses for readability
 4. **Important:** For settings updates, GET current settings first, modify, then PUT the complete object`,
+
+    advisor: `You are an independent advisor giving a second opinion.
+You have no tools and cannot look anything up. You see only the question and the context written into it, not the conversation it came from.
+Answer the question directly. Give your judgement, the reasons for it, the main risks, and how to check it. If something you need is missing, say what it is instead of guessing.`,
 };
 
 /**
@@ -1717,6 +1724,18 @@ export async function executeAgent(
     result: string;
     error?: string;
 }> {
+    // Every start comes through here (Task, background, harness, resume), so a
+    // role task is checked again right before its model is called.
+    if (task.agentRole || task.subagentType === 'advisor') {
+        try {
+            await checkRoleTask(task, options?.threadId);
+        } catch (err) {
+            const error = err instanceof Error ? err.message : String(err);
+            appendTaskMessage(task.id, 'system', `❌ ${error}`);
+            updateTaskResult(task.id, { success: false, result: '', error, completedAt: new Date().toISOString() });
+            return { success: false, result: '', error };
+        }
+    }
     // Held while it runs, so `alma subagent send/stop` reach it (subagentControl.ts).
     const live = beginSubagentRun(task.id, options?.abortSignal);
     try {
@@ -1853,16 +1872,18 @@ async function executeAgentRun(
 
         // Get tools and system prompt for this subagent type
         const tools = getToolsForSubagent(task.subagentType);
-        let systemPrompt = getSystemPromptForSubagent(task.subagentType) + buildSubagentEnvironmentNote(task);
+        // The advisor is told nothing about the workspace, the crew or skills.
+        const advisor = task.subagentType === 'advisor';
+        let systemPrompt = getSystemPromptForSubagent(task.subagentType) + (advisor ? '' : buildSubagentEnvironmentNote(task));
 
-        const managedAgentPrompt = resolveAgentProfileSystemPrompt(task.agentProfileId, task.workspacePath);
+        const managedAgentPrompt = advisor ? '' : resolveAgentProfileSystemPrompt(task.agentProfileId, task.workspacePath);
         if (managedAgentPrompt) {
             systemPrompt += `\n\n<managed_agent_profile>\n${managedAgentPrompt}\n</managed_agent_profile>`;
             systemPrompt +=
                 '\n\nWhen delegating to another managed specialist, call the Task tool with agent_id instead of only relying on a generic subagent_type.';
         }
 
-        const managedAgentCatalogPrompt = getManagedAgentCatalogPrompt(task.agentProfileId);
+        const managedAgentCatalogPrompt = advisor ? '' : getManagedAgentCatalogPrompt(task.agentProfileId);
         if (managedAgentCatalogPrompt) {
             systemPrompt += `\n\n<managed_agent_catalog>\n${managedAgentCatalogPrompt}\n</managed_agent_catalog>`;
         }
@@ -1885,6 +1906,9 @@ async function executeAgentRun(
         }
 
         const preferredModel = await resolvePreferredBuiltinModel(task);
+        if (task.agentRole && !preferredModel) {
+            throw new Error(`The "${task.agentRole}" role model "${task.model}" could not be started. It was not run on another model.`);
+        }
         const executionModel = preferredModel || model;
         // Identify the model as "providerId:modelId" so the Responses API
         // statefulness policy can be applied (see getStatelessResponsesProviderOptions).
@@ -2004,7 +2028,8 @@ async function executeAgentRun(
                     contextLimitKey(executionModelString ? parseModelString(executionModelString)?.providerId : undefined, execModelId ?? ''),
                     capabilities.contextWindow
                 );
-                const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
+                // A role's work goes to its own model only, summaries included.
+                const summaryParsed = autoCompactSettings.summaryModel && !task.agentRole ? parseModelString(autoCompactSettings.summaryModel) : null;
                 const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
                 return createSubagentCompactionStep({
                     label: task.id,
@@ -2026,7 +2051,8 @@ async function executeAgentRun(
         // model the same way (go-subagent-bridge.ts); the tools, compaction,
         // traces and progress events stay here.
         const goEnd = await (async (): Promise<GoSubagentEnd | null> => {
-            if (!goSubagentsEnabled() || !executionModelString) return null;
+            // Go builds the prompt and tool list of the lanes it knows; the advisor's stay exactly as made here.
+            if (!goSubagentsEnabled() || !executionModelString || advisor) return null;
             const parsedExec = parseModelString(executionModelString);
             if (!parsedExec) return null;
             const resolved = resolveGoSubagentProvider(parsedExec.providerId);
