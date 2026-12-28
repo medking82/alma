@@ -126,11 +126,11 @@ Backend and Web UI (repo root):
 
 ## Releasing (MUST follow)
 
-**写完就发版，不要等确认**——攒着不发会漏掉改动。
+**推送分支和开 PR 直接做，合并进 `main` 和发版先问用户**——攒着不推会漏掉改动。
 
-**所有改动都要立刻提交并发版，中途不要停**：改完一处就提交、合进 `main`、发版、核对线上，一口气走完整个流程。不要停下来问"要不要提交/发版"，不要把改动留在工作区或分支上等下一轮，也不要做完一半就汇报收工。
+改完一处就提交、推送分支并开 PR，不要停下来问"要不要提交"，也不要把改动只留在工作区。然后告诉用户改了什么、测过什么，等用户同意合并和发版。用户同意后，按下面的步骤一口气走完并核对线上，不要做完一半就汇报收工。
 
-1. 改动先合进 `main`（PR 的 CI 必须全绿：Unit tests / Native-runtime tests / Workers Builds）；
+1. 用户同意后，改动合进 `main`（PR 的 CI 必须全绿：Unit tests / Native-runtime tests / Workers Builds）；
 2. 升 `package.json` 的 `version`，提交信息直接用版本号（例如 `0.4.239`）；
 3. `git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z`——tag 触发 `.github/workflows/release.yml`，它 dispatch 到 `yetone/alma-releases` 构建四平台并发布；
 4. 发完必须**独立核对**线上，不以 CI 绿灯为准：`pnpm verify:release --version X.Y.Z`（四份 feed 版本一致、每个 url 200 且字节数与 feed 一致），再确认 mac dmg 可挂载、`spctl` 公证通过。
