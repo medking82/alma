@@ -372,7 +372,7 @@ func (m *Model) applySystemPrompt(ctx context.Context, system string) (bool, err
 	defer m.setupMu.Unlock()
 	m.mu.Lock()
 	channel, canResume, conn, sessionID := m.sysChannel, m.canResume, m.conn, m.sessionID
-	applied, mcpServers := m.appliedSystem, m.sessionMCP
+	applied, mcpServers, ephemeral := m.appliedSystem, m.sessionMCP, m.ephemeralLocked()
 	m.mu.Unlock()
 	if channel == "" || conn == nil || sessionID == "" {
 		return false, nil
@@ -389,8 +389,10 @@ func (m *Model) applySystemPrompt(ctx context.Context, system string) (bool, err
 	if held && !applied.reopened && (channel == SystemPromptAgy || sysNow().Sub(applied.at) < SystemPromptResendInterval) {
 		return true, nil
 	}
-	// acp-extension-claude keeps a session it holds open as it is.
-	if !canResume || channel == SystemPromptClaude {
+	// acp-extension-claude keeps a session it holds open as it is; Codex
+	// refuses a new system prompt for one it doesn't save, which gets the
+	// current one when it is next opened.
+	if !canResume || channel == SystemPromptClaude || ephemeral {
 		return held, nil
 	}
 	if mcpServers == nil {

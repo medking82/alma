@@ -299,6 +299,9 @@ final class ChatListCollectionView: UICollectionView {
     var onWidthWillChange: ((CGFloat, CGFloat) -> Void)?
     private var lastLaidOutWidth: CGFloat = 0
     private(set) var isLayingOut = false
+    /// UIKit's own part of the pass: rows made and measured, the page fitted
+    /// to their heights.
+    private var measuresRows = false
 
     override func layoutSubviews() {
         let outer = isLayingOut
@@ -312,8 +315,20 @@ final class ChatListCollectionView: UICollectionView {
         } else if w > 0, lastLaidOutWidth == 0 {
             lastLaidOutWidth = w
         }
+        let within = measuresRows
+        measuresRows = true
         super.layoutSubviews()
+        measuresRows = within
         onLayoutPass?()
+    }
+
+    /// Rows lower than they were taken to be leave the page beyond its end.
+    /// UIKit has it glide back, for 0.3 s and over a distance the pass has
+    /// already made up for: the page came to rest a message above its end,
+    /// and the glide was taken for a reader scrolling up, so it was no longer
+    /// kept there as its pictures came in (postmortem/742).
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        super.setContentOffset(contentOffset, animated: animated && !measuresRows)
     }
 
     /// Puts a page being opened at its end before any row is made: the layout
@@ -494,7 +509,11 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     // without recreating UIHostingConfiguration on every delta.
     let cellBoxes = NSMapTable<UICollectionViewCell, CellPayloadBox>.weakToStrongObjects()
     private let sendRippleBox = SendRippleBox()
-    private var cellFooterPayloads: [ObjectIdentifier: ChatFooterPayload] = [:]
+    private struct ChromeCacheKey: Equatable {
+        let item: ChatListItem
+        let footer: ChatFooterPayload
+    }
+    private var cellFooterPayloads: [ObjectIdentifier: ChromeCacheKey] = [:]
     private var lastNonStreamingMutationTick: Int = -1
 
     /// The next screen's rows, built while the page is still.
@@ -1299,8 +1318,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private func configureChromeCell(_ cell: UICollectionViewCell, item: ChatListItem) {
         guard let env else { return }
         let key = ObjectIdentifier(cell)
-        if cellFooterPayloads[key] == footer, cell.contentConfiguration != nil { return }
-        cellFooterPayloads[key] = footer
+        let cacheVal = ChromeCacheKey(item: item, footer: footer)
+        if cellFooterPayloads[key] == cacheVal, cell.contentConfiguration != nil { return }
+        cellFooterPayloads[key] = cacheVal
         cell.backgroundConfiguration = .clear()
 
         let onLoadEarlier = self.onLoadEarlier

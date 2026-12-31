@@ -974,22 +974,33 @@ private fun QuoteCard(quote: MessageText.Quote) {
 }
 
 /** A document the user sent along: icon, name, and what kind of thing it is
- *  ([detail] in its place when given). Also an agent's sent files (agents/AgentSentFiles.kt). */
+ *  ([detail] in its place when given). Also an agent's sent files (agents/AgentSentFiles.kt),
+ *  with what they were said to be: a [caption] stands there as long as it is,
+ *  and keeps its room while [detail] covers it. */
 @Composable
-internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, detail: String? = null, busy: Boolean = false) {
+internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, detail: String? = null, busy: Boolean = false, caption: String? = null) {
+    val said = caption?.ifEmpty { null }
     Row(
-        Modifier.widthIn(max = 240.dp)
+        Modifier.widthIn(max = if (said == null) 240.dp else 300.dp)
             .then(modifier)
             .clip(RoundedCornerShape(Theme.Radius.chip))
             .background(Theme.Surface.code)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = if (said == null) 8.dp else 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        // A long caption leaves the icon by the name.
+        verticalAlignment = if (said == null) Alignment.CenterVertically else Alignment.Top,
     ) {
         Sym(FileKind.of(name, isDirectory = false).symbol, IosFont.body, Theme.accent)
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(if (said == null) 1.dp else 2.dp)) {
             T(name, IosFont.subheadline.medium, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            T(detail ?: fileKindLabel(name, mediaType), IosFont.caption2, Sys.secondaryLabel, maxLines = 2)
+            if (said == null) {
+                T(detail ?: fileKindLabel(name, mediaType), IosFont.caption2, Sys.secondaryLabel, maxLines = 2)
+            } else {
+                Box {
+                    T(said, IosFont.footnote, Theme.Text.secondary, Modifier.alpha(if (detail == null) 1f else 0f))
+                    if (detail != null) T(detail, IosFont.footnote.tabular, Theme.Text.secondary)
+                }
+            }
         }
         if (busy) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
     }
@@ -1388,6 +1399,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                     Haptics.selection()
                     thread.branch(message.id)
                 })
+                if (quotable && !workOnly) postBackMenuItem(thread, message, scope)?.let { add(it) }
                 if (!workOnly) add(MenuItem.Divider)
             }
             if (!workOnly) addAll(MessageMenu(if (personalMenu) words ?: message.plainText else message.plainText) { selecting = true })
@@ -2544,6 +2556,16 @@ data class ToolRowLabel(
 ) {
     companion object {
         private val toolNameSepRe = Regex("[_-]+")
+        private val spaces = Regex("\\s+")
+
+        /**
+         * mcp_list-files as words. A name that has spaces already is an ACP
+         * agent's title for the call, often a command: it only goes on one
+         * line, for split at its dashes `scp -o` read `scp  o`.
+         */
+        fun spoken(name: String): String =
+            if (name.any { it.isWhitespace() }) name.take(300).trim().replace(spaces, " ")
+            else name.replace(toolNameSepRe, " ")
 
         fun lines(s: String?): Int? {
             if (s.isNullOrEmpty()) return null
@@ -2604,7 +2626,7 @@ data class ToolRowLabel(
                 else -> {
                     // Unknown tools read as their name, plus the first short string
                     // argument as the object — the desktop's generic fallback.
-                    val verb = name.replace(toolNameSepRe, " ")
+                    val verb = spoken(name)
                     var obj = ""
                     input.obj?.let { o ->
                         for (k in o.keys.sorted()) {
@@ -2929,9 +2951,10 @@ fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     // a tool does redrew the window twice as often. Read only where it is
     // drawn, so a step redraws the row, never recomposes it.
     val phaseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val shown = me.yetone.alma.design.rememberOnScreen()
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var start = -1L
-        me.yetone.alma.design.ambientFrames(me.yetone.alma.design.Ambient.Move) { t ->
+        me.yetone.alma.design.ambientFrames(shown, me.yetone.alma.design.Ambient.Move) { t ->
             if (start < 0) start = t
             phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
         }

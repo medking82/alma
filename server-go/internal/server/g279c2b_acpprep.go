@@ -213,6 +213,7 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 		cfg.Ultracode = err == nil && selected.String == providerID+":"+modelID
 	}
 	acp.Config = *cfg
+	acp.Config.Ephemeral = codexEphemeral(ctx, db, threadID, row)
 	return acp, ""
 }
 
