@@ -296,7 +296,7 @@ func TestSettingsAgentRolesRetry(t *testing.T) {
 			t.Fatal("an unverified role could be edited")
 		}
 	}
-	if !sh.tt.HasText("Could not load the model list.") || !sh.tt.HasText("Retry") || sh.tt.HasText("Loading models...") {
+	if !sh.tt.HasText("Could not load the model list.") || !sh.tt.HasText("Retry") || sh.tt.HasText("Loading…") {
 		t.Fatalf("provider failure: retry=%v unavailable=%v", sh.tt.HasText("Retry"), sh.tt.HasText("Unavailable"))
 	}
 	check()
@@ -307,13 +307,13 @@ func TestSettingsAgentRolesRetry(t *testing.T) {
 	clickRect(sh, retry)
 	clickRect(sh, retry) // a double click must not start another request
 	sh.until(t, "the retry", func() bool { return requests.Load() >= 2 })
-	if !sh.tt.HasText("Loading models...") || sh.tt.HasText("Retry") || sh.tt.HasText("Could not load the model list.") {
+	if !sh.tt.HasText("Loading…") || sh.tt.HasText("Retry") || sh.tt.HasText("Could not load the model list.") {
 		t.Fatal("the error did not give way to loading")
 	}
 	check()
 	resume()
 	sh.until(t, "the same role back in use", func() bool { return sh.tt.HasText("In use") })
-	if requests.Load() != 2 || sh.putCount() != 0 || sh.tt.HasText("Loading models...") || sh.tt.HasText("Retry") {
+	if requests.Load() != 2 || sh.putCount() != 0 || sh.tt.HasText("Loading…") || sh.tt.HasText("Retry") {
 		t.Fatalf("after recovery: %d requests, %d saves", requests.Load(), sh.putCount())
 	}
 	sh.click(t, "Independent advisor: Small 1 · Example")

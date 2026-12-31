@@ -44,7 +44,7 @@ func (sh *settingsHarness) wantPane(t *testing.T, list bool) {
 	if sh.a.sw.navOpen != list {
 		t.Fatalf("navOpen = %v, want %v", sh.a.sw.navOpen, list)
 	}
-	if _, ok := sh.shown("MCP Servers"); ok != list {
+	if _, ok := sh.shown("MCP servers"); ok != list {
 		t.Fatalf("section list shown = %v, want %v", ok, list)
 	}
 }
@@ -54,14 +54,14 @@ func (sh *settingsHarness) wantPane(t *testing.T, list bool) {
 func TestSettingsNarrowOneColumn(t *testing.T) {
 	sh := newNarrowSettings(t, "general")
 	sh.wantPane(t, false)
-	r, ok := sh.shown("Tool Model")
+	r, ok := sh.shown("Tool model")
 	if !ok || r.X >= swSidebarW {
 		t.Fatalf("General's page starts at %v (shown %v), beside a list", r.X, ok)
 	}
 
 	sh.clickShown(t, "Settings")
 	sh.wantPane(t, true)
-	if _, ok := sh.shown("Tool Model"); ok {
+	if _, ok := sh.shown("Tool model"); ok {
 		t.Fatal("the page shows beside the list")
 	}
 	if r, _ := sh.shown("Providers"); r.W <= swSidebarW || r.X+r.W > 390 {
@@ -144,10 +144,10 @@ func TestSettingsNarrowWidenAndClose(t *testing.T) {
 
 	sh.tt.SetSize(980, 844)
 	sh.frames(5)
-	if r, ok := sh.shown("MCP Servers"); !ok || r.X+r.W > swSidebarW {
+	if r, ok := sh.shown("MCP servers"); !ok || r.X+r.W > swSidebarW {
 		t.Fatalf("the wide list's row is %v (shown %v)", r, ok)
 	}
-	if r, ok := sh.shown("Tool Model"); !ok || r.X < swSidebarW {
+	if r, ok := sh.shown("Tool model"); !ok || r.X < swSidebarW {
 		t.Fatalf("the wide page is at %v (shown %v)", r, ok)
 	}
 	if !sh.tt.HasText("/") {

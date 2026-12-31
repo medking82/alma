@@ -177,32 +177,36 @@ func (o agSettings) agRoleStatus(id, agent string, picked *chModelOpt, ready boo
 	return agRoleActive, ""
 }
 
-// agRoles is the card: a row per role with its reset and switch, its model below
-// (beside them a 600-wide window squeezes the text).
+// Keep room for a row's text beside its switch, and for the model picker
+// below it.
+const agRowTextW = 160
+
+// agRoles is the group: a row per role with its reset and switch, its model
+// below (beside them a 600-wide window squeezes the text).
 func (a *App) agRoles(c *ui.Context, p *theme.Palette, st *agState, o agSettings) {
 	T := i18n.T
 	a.agLoadRoleModels(st)
-	a2Mark(c, p, "settings-agents-roles", sgRowsCard(c, p, func() {
-		sH3(c, p, T("settings.agents.roles.title", "Role models"), 0)
-		sDesc(c, p, T("settings.agents.roles.desc", "Each enabled role uses only the model you choose. Calls may incur charges. ACP agents are not supported."), 0)
-		switch list := st.roleList; list.state {
-		case agRolesLoading:
-			sLabel(c, p, T("settings.providersUi.loadingModels", "Loading models..."))
-		case agRolesFailed:
-			ui.Row(c.Key("load-error")).Wrap().Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-				sLabel(c, p, T("settings.agents.roles.loadFailed", "Could not load the model list.")).
-					TextColor(p.Destructive).Shrink(1).MinWidth(0)
-				if sButton(c.Key("retry"), p, btnOutlineSm, T("common.retry", "Retry"), a.client == nil).Shrink(0).Clicked() {
-					st.roleList = nil
-					a.agLoadRoleModels(st)
+	a2Mark(c, p, "settings-agents-roles", sGroup(c, p, T("settings.agents.roles.title", "Role models"), func() {
+		sBlock(c.Key("about"), p, func() {
+			sDesc(c, p, T("settings.agents.roles.desc", "Each enabled role uses only the model you choose. Calls may incur charges. ACP agents are not supported."), 0).TextAlign(ui.Start)
+			switch list := st.roleList; list.state {
+			case agRolesLoading:
+				sLabel(c, p, T("common.loading", "Loading…"))
+			case agRolesFailed:
+				ui.Row(c.Key("load-error")).Wrap().Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+					sLabel(c, p, T("settings.agents.roles.loadFailed", "Could not load the model list.")).
+						TextColor(p.Destructive).Shrink(1).MinWidth(0)
+					if sButton(c.Key("retry"), p, btnOutlineSm, T("common.retry", "Retry"), a.client == nil).Shrink(0).Clicked() {
+						st.roleList = nil
+						a.agLoadRoleModels(st)
+					}
+				})
+			case agRolesReady:
+				if len(list.models) == 0 {
+					sLabel(c, p, T("settings.agents.roles.empty", "No models available. Enable a model in Providers."))
 				}
-			})
-		case agRolesReady:
-			if len(list.models) == 0 {
-				sLabel(c, p, T("settings.agents.roles.empty", "No models available. Enable a model in Providers."))
 			}
-		}
-	}, func() {
+		})
 		for _, d := range agRoleDefs {
 			a.agRoleRow(c.Key(d.id), p, st, o, d.id, d.agent,
 				T("settings.agents.roles."+d.id+".title", d.title), T("settings.agents.roles."+d.id+".desc", d.desc))
@@ -242,11 +246,6 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 	}, below: func() {
 		ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 			canPick := ready && len(list.models) > 0
-			trig := agModelTrigger(c, p, title+": "+display, display, !canPick && r.model != "").
-				Grow(1).Shrink(1).Basis(agRowTextW).MinWidth(0).MaxWidth(320).Disabled(!canPick)
-			if !canPick {
-				return
-			}
 			if list.picks == nil {
 				list.picks = map[string]*chModelPick{}
 			}
@@ -255,6 +254,11 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 				pk = &chModelPick{}
 				list.picks[id] = pk
 			}
+			trig := mgPick(c, p, "model-trigger", pickOpt{label: display, open: canPick && pk.open, empty: r.model == "", disabled: !canPick}).
+				Label(title + ": " + display).Grow(1).Shrink(1).Basis(agRowTextW).MinWidth(0).MaxWidth(320)
+			if !canPick {
+				return
+			}
 			if trig.Clicked() {
 				pk.open = !pk.open
 				if pk.open {
@@ -262,7 +266,7 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 				}
 			}
 			a.modelTip(c, p, trig, "agent-role-"+id, picked, pk.open) // model_tip.go
-			a.chModelPopover(c, p, pk, trig, list.models, r.model, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"), choose)
+			a.chModelPopover(c, p, pk, trig, list.models, r.model, T("settings.agents.searchModels", "Search models…"), T("settings.agents.noModels", "No models found"), choose)
 			if state == agRoleChanged && sButton(c.Key("confirm"), p, btnOutlineSm, T("settings.agents.roles.confirm", "Confirm model"), false).Shrink(0).Clicked() {
 				choose(r.model)
 			}
@@ -273,10 +277,10 @@ func (a *App) agRoleRow(c *ui.Context, p *theme.Palette, st *agState, o agSettin
 	}
 	switch state {
 	case agRoleActive:
-		spec.badge = func() { sBadge(c, p, T("settings.agents.roles.active", "In use"), p.Foreground, p.Muted) }
+		spec.badge = func() { mgBadge(c, p, T("settings.agents.roles.active", "In use"), true) }
 	case agRoleBlocked, agRoleChanged:
 		spec.badge = func() {
-			sBadge(c, p, T("settings.agents.roles.blocked", "Unavailable"), p.Destructive, p.Destructive.Alpha(0.1))
+			mgBadgeOf(c, p, mgB{label: T("settings.agents.roles.blocked", "Unavailable"), bad: true})
 		}
 	}
 	sRowOf(c, p, spec)

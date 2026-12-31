@@ -60,7 +60,7 @@ func TestAgentRoleModelTranslations(t *testing.T) {
 			}
 		}
 		if dict["settings.agents.roles.loadFailed"] == dict["settings.agents.roles.empty"] ||
-			dict["common.retry"] == "" || dict["settings.providersUi.loadingModels"] == "" {
+			dict["common.retry"] == "" || dict["common.loading"] == "" {
 			t.Errorf("%s: incomplete role model loading states", lang)
 		}
 	}
